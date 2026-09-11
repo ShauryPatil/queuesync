@@ -136,6 +136,7 @@ export const queueEntries = mysqlTable("queueEntries", {
   resourceId: varchar("resourceId", { length: 36 }).references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
   bookingId: varchar("bookingId", { length: 36 }).references(() => bookings.id),
+  priority: int("priority").default(0).notNull(),
   activeKey: varchar("activeKey", { length: 80 }),
   status: mysqlEnum("status", ["waiting", "called", "in_service", "completed", "no_show", "cancelled"]).default("waiting").notNull(),
   joinedAt: timestamp("joinedAt").defaultNow().notNull(),

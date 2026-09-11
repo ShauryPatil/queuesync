@@ -1,4 +1,4 @@
-import { and, asc, avg, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { nanoid } from "nanoid";
 import {
@@ -314,19 +314,19 @@ export async function getLatestCustomerQueue(businessId: string, customerId: num
   return (await db.select().from(queueEntries).where(and(eq(queueEntries.businessId, businessId), eq(queueEntries.customerId, customerId))).orderBy(desc(queueEntries.joinedAt), desc(queueEntries.id)).limit(1))[0];
 }
 
-export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string }) {
+export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; priority?: number }) {
   const db = await requireDb();
   const queueEntryId = nanoid(20);
-  await db.insert(queueEntries).values({ id: queueEntryId, ...input, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting" });
+  await db.insert(queueEntries).values({ id: queueEntryId, ...input, priority: input.priority ?? 0, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting" });
   return getQueueEntry(queueEntryId);
 }
 
 export async function listLiveQueue(businessId: string) {
   const db = await requireDb();
-  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
-export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string }>) {
+export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; priority: number; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string }>) {
   const db = await requireDb();
   await db.update(queueEntries).set(changes).where(eq(queueEntries.id, queueEntryId));
   return getQueueEntry(queueEntryId);
@@ -395,10 +395,12 @@ export async function getHistoricalAverageDuration(businessId: string, resourceI
 
 export async function getQueueEntriesAhead(businessId: string, joinedAt: Date, queueEntryId: string, resourceId?: string) {
   const db = await requireDb();
-  const joinedEarlier = or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)));
-  const conditions = [eq(queueEntries.businessId, businessId), joinedEarlier, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
+  const current = (await db.select({ priority: queueEntries.priority }).from(queueEntries).where(eq(queueEntries.id, queueEntryId)).limit(1))[0];
+  const currentPriority = current?.priority ?? 0;
+  const earlierOrHigher = or(gt(queueEntries.priority, currentPriority), and(eq(queueEntries.priority, currentPriority), or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)))));
+  const conditions = [eq(queueEntries.businessId, businessId), earlierOrHigher, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
   if (resourceId) conditions.push(sql`(${queueEntries.resourceId} = ${resourceId} OR ${queueEntries.resourceId} IS NULL)`);
-  return db.select().from(queueEntries).where(and(...conditions)).orderBy(asc(queueEntries.joinedAt));
+  return db.select().from(queueEntries).where(and(...conditions)).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
 export async function listAvailableResources(businessId: string, resourceId?: string) {

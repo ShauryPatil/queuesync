@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const now = new Date("2026-01-01T10:00:00Z");
-const queueEntry = { id: "queue-1", businessId: "business-1", customerId: 11, resourceId: "resource-1", bookingId: null, status: "waiting" as const, joinedAt: now, calledAt: null, startedAt: null, completedAt: null, noShowAt: null, cancelledAt: null, estimatedWaitMinutes: null, estimationBasis: null, notes: null, createdAt: now, updatedAt: now };
+const queueEntry = { id: "queue-1", businessId: "business-1", customerId: 11, resourceId: "resource-1", bookingId: null, priority: 0, status: "waiting" as const, joinedAt: now, calledAt: null, startedAt: null, completedAt: null, noShowAt: null, cancelledAt: null, estimatedWaitMinutes: null, estimationBasis: null, notes: null, createdAt: now, updatedAt: now };
 
 vi.mock("./db", () => ({
   getBusinessById: vi.fn(),
@@ -88,5 +88,22 @@ describe("QueueSync core queue workflow", () => {
     await expect(merchant.queue.transition({ queueEntryId: "queue-1", to: "in_service", resourceId: "resource-1" })).resolves.toMatchObject({ queueEntry: { status: "in_service" } });
     expect(db.startQueueEntryAtomically).not.toHaveBeenCalled();
     expect(db.createEvent).not.toHaveBeenCalledWith(expect.objectContaining({ eventType: "SERVICE_STARTED" }));
+  });
+
+  it("persists and broadcasts a validated priority change", async () => {
+    const merchantContext = { ...context, user: { ...context.user!, id: 2, role: "merchant" } } as TrpcContext;
+    vi.mocked(db.getQueueEntry).mockResolvedValue(queueEntry);
+    vi.mocked(db.getMember).mockResolvedValue({ businessId: "business-1", userId: 2, role: "owner", createdAt: now, updatedAt: now } as never);
+    vi.mocked(db.updateQueueEntry).mockResolvedValue({ ...queueEntry, priority: 2 });
+    vi.mocked(db.getBusinessById).mockResolvedValue({ id: "business-1", ownerId: 2, name: "Real Business", slug: "real-business", category: "Photography Studio", description: null, address: null, area: null, phone: null, timezone: "Asia/Kolkata", defaultServiceDurationMinutes: 30, settings: null, isActive: "active", createdAt: now, updatedAt: now });
+    vi.mocked(db.getQueueEntriesAhead).mockResolvedValue([]);
+    vi.mocked(db.getHistoricalAverageDuration).mockResolvedValue({ averageMinutes: null, samples: 0 });
+    vi.mocked(db.listAvailableResources).mockResolvedValue([]);
+    vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-priority", userId: 11, businessId: "business-1", type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: null, readAt: null, createdAt: now });
+    const merchant = appRouter.createCaller(merchantContext);
+
+    await expect(merchant.queue.setPriority({ queueEntryId: "queue-1", priority: 2, reason: "Accessibility accommodation" })).resolves.toMatchObject({ queueEntry: { priority: 2 } });
+    expect(db.updateQueueEntry).toHaveBeenCalledWith("queue-1", { priority: 2 });
+    expect(db.createEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: "PRIORITY_CHANGED", metadata: expect.objectContaining({ from: 0, to: 2 }) }));
   });
 });

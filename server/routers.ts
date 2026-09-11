@@ -350,6 +350,21 @@ export const appRouter = router({
       await publishWaitTimeUpdates(entry.businessId);
       return { queueEntry, snapshot };
     }),
+    setPriority: protectedProcedure.input(z.object({ queueEntryId: z.string(), priority: z.number().int().min(0).max(2), reason: z.string().max(240).optional() })).mutation(async ({ ctx, input }) => {
+      const entry = await db.getQueueEntry(input.queueEntryId);
+      if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
+      await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
+      if (!["waiting", "called"].includes(entry.status)) throw new TRPCError({ code: "CONFLICT", message: "Only active waiting or called entries can be reprioritized." });
+      const queueEntry = await db.updateQueueEntry(entry.id, { priority: input.priority });
+      if (!queueEntry) throw new TRPCError({ code: "CONFLICT", message: "The queue entry changed before priority could be updated." });
+      await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, bookingId: entry.bookingId ?? undefined, queueEntryId: entry.id, eventType: "PRIORITY_CHANGED", metadata: { from: entry.priority, to: input.priority, reason: input.reason } });
+      const snapshot = await getQueueSnapshot(entry.id);
+      await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: { queueEntryId: entry.id, priority: input.priority } });
+      emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      emitUserEvent(entry.customerId, event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      await publishWaitTimeUpdates(entry.businessId);
+      return { queueEntry, snapshot };
+    }),
     cancelMine: protectedProcedure.input(z.object({ businessId: z.string() })).mutation(async ({ ctx, input }) => {
       const entry = await db.getActiveCustomerQueue(input.businessId, ctx.user.id);
       if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "You do not have an active queue entry for this business." });
