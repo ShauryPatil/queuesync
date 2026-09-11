@@ -13,7 +13,8 @@ export function useRealtime(businessId: string | undefined, onEvent: (event?: Qu
   useEffect(() => {
     if (!businessId) { setStatus("idle"); return; }
     setStatus("connecting");
-    const socket = io(window.location.origin, { path: "/api/socket.io", withCredentials: true });
+    const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, "");
+    const socket = io(apiBaseUrl, { path: "/api/socket.io", withCredentials: true });
     const events = ["queue:joined", "queue:updated", "queue:called", "queue:started", "queue:completed", "queue:no-show", "queue:cancelled", "booking:created", "booking:updated", "resource:updated", "wait-time:updated", "notification:created"];
     socket.emit("subscribe:business", { businessId });
     if (merchant) socket.emit("subscribe:merchant", { businessId });
