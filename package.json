@@ -2,6 +2,8 @@
   "name": "queuesync",
   "version": "1.0.0",
   "type": "module",
+  "description": "QueueSync merchant operations desktop application",
+  "author": "QueueSync",
   "license": "MIT",
   "scripts": {
     "dev": "npx cross-env NODE_ENV=development tsx watch server/_core/index.ts",
