@@ -23,6 +23,12 @@ import type { QueueStageColors } from "../shared/queueStageColors";
 
 let database: ReturnType<typeof drizzle> | null = null;
 
+class AtomicStartRollback extends Error {
+  constructor(public readonly kind: "resource_unavailable" | "queue_changed") {
+    super(kind);
+  }
+}
+
 export async function getDb() {
   if (!database && process.env.DATABASE_URL) database = drizzle(process.env.DATABASE_URL);
   return database;
@@ -334,11 +340,40 @@ export async function transitionQueueEntry(queueEntryId: string, from: "waiting"
   return getQueueEntry(queueEntryId);
 }
 
+export async function startQueueEntryAtomically(input: { queueEntryId: string; from: "called"; resourceId: string; businessId: string; serviceId?: string; customerId: number; startedAt: Date }) {
+  const db = await requireDb();
+  try {
+    return await db.transaction(async tx => {
+      const reservation = await tx.update(resources).set({ status: "busy" }).where(and(eq(resources.id, input.resourceId), eq(resources.status, "available")));
+      const reservedRows = Number((reservation as unknown as { affectedRows?: number }).affectedRows ?? 0);
+      if (!reservedRows) throw new AtomicStartRollback("resource_unavailable");
+
+      const transition = await tx.update(queueEntries).set({ status: "in_service", resourceId: input.resourceId, startedAt: input.startedAt }).where(and(eq(queueEntries.id, input.queueEntryId), eq(queueEntries.status, input.from)));
+      const transitionedRows = Number((transition as unknown as { affectedRows?: number }).affectedRows ?? 0);
+      if (!transitionedRows) throw new AtomicStartRollback("queue_changed");
+
+      const sessionId = nanoid(20);
+      await tx.insert(serviceSessions).values({ id: sessionId, businessId: input.businessId, queueEntryId: input.queueEntryId, resourceId: input.resourceId, serviceId: input.serviceId, customerId: input.customerId, startedAt: input.startedAt });
+      const queueEntry = (await tx.select().from(queueEntries).where(eq(queueEntries.id, input.queueEntryId)).limit(1))[0];
+      const serviceSession = (await tx.select().from(serviceSessions).where(eq(serviceSessions.id, sessionId)).limit(1))[0];
+      return { kind: "started" as const, queueEntry, serviceSession };
+    });
+  } catch (error) {
+    if (error instanceof AtomicStartRollback) return { kind: error.kind };
+    throw error;
+  }
+}
+
 export async function createServiceSession(input: { businessId: string; queueEntryId: string; resourceId: string; serviceId?: string; customerId: number; startedAt: Date }) {
   const db = await requireDb();
   const sessionId = nanoid(20);
   await db.insert(serviceSessions).values({ id: sessionId, ...input });
   return (await db.select().from(serviceSessions).where(eq(serviceSessions.id, sessionId)).limit(1))[0];
+}
+
+export async function getServiceSession(queueEntryId: string) {
+  const db = await requireDb();
+  return (await db.select().from(serviceSessions).where(eq(serviceSessions.queueEntryId, queueEntryId)).limit(1))[0];
 }
 
 export async function completeServiceSession(queueEntryId: string, completedAt: Date) {

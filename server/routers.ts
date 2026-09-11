@@ -310,6 +310,13 @@ export const appRouter = router({
       if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
       await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
       const destination = input.to;
+      if (destination === "in_service" && entry.status === "in_service") {
+        const assignedResourceId = input.resourceId ?? entry.resourceId;
+        if (assignedResourceId && assignedResourceId === entry.resourceId && await db.getServiceSession(entry.id)) {
+          const snapshot = await getQueueSnapshot(entry.id);
+          return { queueEntry: entry, snapshot };
+        }
+      }
       if (!canTransitionQueue(entry.status, destination)) throw new TRPCError({ code: "CONFLICT", message: `Cannot transition from ${entry.status} to ${destination}.` });
       const transition = transitionEvent(entry.status, destination)!;
       const assignedResourceId = input.resourceId ?? entry.resourceId;
@@ -317,17 +324,17 @@ export const appRouter = router({
       if (assignedResourceId) await getOwnedResource(entry.businessId, assignedResourceId);
       const now = new Date();
       const timestampChanges = destination === "called" ? { calledAt: now } : destination === "in_service" ? { startedAt: now } : destination === "completed" ? { completedAt: now } : destination === "no_show" ? { noShowAt: now } : { cancelledAt: now };
+      let queueEntry;
       if (destination === "in_service" && assignedResourceId) {
-        const reservedResource = await db.reserveAvailableResource(assignedResourceId);
-        if (!reservedResource) throw new TRPCError({ code: "CONFLICT", message: "This resource was just assigned elsewhere. Choose another available resource." });
+        const started = await db.startQueueEntryAtomically({ queueEntryId: entry.id, from: entry.status as "called", resourceId: assignedResourceId, businessId: entry.businessId, serviceId: entry.serviceId ?? undefined, customerId: entry.customerId, startedAt: now });
+        if (started.kind === "resource_unavailable") throw new TRPCError({ code: "CONFLICT", message: "This resource was just assigned elsewhere. Choose another available resource." });
+        if (started.kind !== "started" || !started.queueEntry) throw new TRPCError({ code: "CONFLICT", message: "This queue entry changed before the action could be completed. Refresh the live queue and try again." });
+        queueEntry = started.queueEntry;
+      } else {
+        queueEntry = await db.transitionQueueEntry(entry.id, entry.status as "waiting" | "called" | "in_service", { status: destination, ...(assignedResourceId ? { resourceId: assignedResourceId } : {}), ...(["completed", "no_show", "cancelled"].includes(destination) ? { activeKey: null } : {}), ...timestampChanges });
       }
-      const queueEntry = await db.transitionQueueEntry(entry.id, entry.status as "waiting" | "called" | "in_service", { status: destination, ...(assignedResourceId ? { resourceId: assignedResourceId } : {}), ...(["completed", "no_show", "cancelled"].includes(destination) ? { activeKey: null } : {}), ...timestampChanges });
       if (!queueEntry) {
-        if (destination === "in_service" && assignedResourceId) await db.releaseResource(assignedResourceId);
         throw new TRPCError({ code: "CONFLICT", message: "This queue entry changed before the action could be completed. Refresh the live queue and try again." });
-      }
-      if (destination === "in_service" && assignedResourceId) {
-        await db.createServiceSession({ businessId: entry.businessId, queueEntryId: entry.id, resourceId: assignedResourceId, serviceId: entry.serviceId ?? undefined, customerId: entry.customerId, startedAt: now });
       }
       if (destination === "completed") {
         await db.completeServiceSession(entry.id, now);
