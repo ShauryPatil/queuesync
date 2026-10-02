@@ -1,4 +1,4 @@
-import { and, asc, avg, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { nanoid } from "nanoid";
 import {
@@ -22,6 +22,12 @@ import { calculateResourceUtilization, roundedMetric } from "./analytics-metrics
 import type { QueueStageColors } from "../shared/queueStageColors";
 
 let database: ReturnType<typeof drizzle> | null = null;
+
+class AtomicStartRollback extends Error {
+  constructor(public readonly kind: "resource_unavailable" | "queue_changed") {
+    super(kind);
+  }
+}
 
 export async function getDb() {
   if (!database && process.env.DATABASE_URL) database = drizzle(process.env.DATABASE_URL);
@@ -308,19 +314,19 @@ export async function getLatestCustomerQueue(businessId: string, customerId: num
   return (await db.select().from(queueEntries).where(and(eq(queueEntries.businessId, businessId), eq(queueEntries.customerId, customerId))).orderBy(desc(queueEntries.joinedAt), desc(queueEntries.id)).limit(1))[0];
 }
 
-export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string }) {
+export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; priority?: number }) {
   const db = await requireDb();
   const queueEntryId = nanoid(20);
-  await db.insert(queueEntries).values({ id: queueEntryId, ...input, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting" });
+  await db.insert(queueEntries).values({ id: queueEntryId, ...input, priority: input.priority ?? 0, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting" });
   return getQueueEntry(queueEntryId);
 }
 
 export async function listLiveQueue(businessId: string) {
   const db = await requireDb();
-  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(asc(queueEntries.joinedAt), asc(queueEntries.id));
+  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
-export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string }>) {
+export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; priority: number; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string }>) {
   const db = await requireDb();
   await db.update(queueEntries).set(changes).where(eq(queueEntries.id, queueEntryId));
   return getQueueEntry(queueEntryId);
@@ -334,11 +340,40 @@ export async function transitionQueueEntry(queueEntryId: string, from: "waiting"
   return getQueueEntry(queueEntryId);
 }
 
+export async function startQueueEntryAtomically(input: { queueEntryId: string; from: "called"; resourceId: string; businessId: string; serviceId?: string; customerId: number; startedAt: Date }) {
+  const db = await requireDb();
+  try {
+    return await db.transaction(async tx => {
+      const reservation = await tx.update(resources).set({ status: "busy" }).where(and(eq(resources.id, input.resourceId), eq(resources.status, "available")));
+      const reservedRows = Number((reservation as unknown as { affectedRows?: number }).affectedRows ?? 0);
+      if (!reservedRows) throw new AtomicStartRollback("resource_unavailable");
+
+      const transition = await tx.update(queueEntries).set({ status: "in_service", resourceId: input.resourceId, startedAt: input.startedAt }).where(and(eq(queueEntries.id, input.queueEntryId), eq(queueEntries.status, input.from)));
+      const transitionedRows = Number((transition as unknown as { affectedRows?: number }).affectedRows ?? 0);
+      if (!transitionedRows) throw new AtomicStartRollback("queue_changed");
+
+      const sessionId = nanoid(20);
+      await tx.insert(serviceSessions).values({ id: sessionId, businessId: input.businessId, queueEntryId: input.queueEntryId, resourceId: input.resourceId, serviceId: input.serviceId, customerId: input.customerId, startedAt: input.startedAt });
+      const queueEntry = (await tx.select().from(queueEntries).where(eq(queueEntries.id, input.queueEntryId)).limit(1))[0];
+      const serviceSession = (await tx.select().from(serviceSessions).where(eq(serviceSessions.id, sessionId)).limit(1))[0];
+      return { kind: "started" as const, queueEntry, serviceSession };
+    });
+  } catch (error) {
+    if (error instanceof AtomicStartRollback) return { kind: error.kind };
+    throw error;
+  }
+}
+
 export async function createServiceSession(input: { businessId: string; queueEntryId: string; resourceId: string; serviceId?: string; customerId: number; startedAt: Date }) {
   const db = await requireDb();
   const sessionId = nanoid(20);
   await db.insert(serviceSessions).values({ id: sessionId, ...input });
   return (await db.select().from(serviceSessions).where(eq(serviceSessions.id, sessionId)).limit(1))[0];
+}
+
+export async function getServiceSession(queueEntryId: string) {
+  const db = await requireDb();
+  return (await db.select().from(serviceSessions).where(eq(serviceSessions.queueEntryId, queueEntryId)).limit(1))[0];
 }
 
 export async function completeServiceSession(queueEntryId: string, completedAt: Date) {
@@ -360,10 +395,12 @@ export async function getHistoricalAverageDuration(businessId: string, resourceI
 
 export async function getQueueEntriesAhead(businessId: string, joinedAt: Date, queueEntryId: string, resourceId?: string) {
   const db = await requireDb();
-  const joinedEarlier = or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)));
-  const conditions = [eq(queueEntries.businessId, businessId), joinedEarlier, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
+  const current = (await db.select({ priority: queueEntries.priority }).from(queueEntries).where(eq(queueEntries.id, queueEntryId)).limit(1))[0];
+  const currentPriority = current?.priority ?? 0;
+  const earlierOrHigher = or(gt(queueEntries.priority, currentPriority), and(eq(queueEntries.priority, currentPriority), or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)))));
+  const conditions = [eq(queueEntries.businessId, businessId), earlierOrHigher, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
   if (resourceId) conditions.push(sql`(${queueEntries.resourceId} = ${resourceId} OR ${queueEntries.resourceId} IS NULL)`);
-  return db.select().from(queueEntries).where(and(...conditions)).orderBy(asc(queueEntries.joinedAt));
+  return db.select().from(queueEntries).where(and(...conditions)).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
 export async function listAvailableResources(businessId: string, resourceId?: string) {

@@ -323,6 +323,13 @@ export const appRouter = router({
       if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
       await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
       const destination = input.to;
+      if (destination === "in_service" && entry.status === "in_service") {
+        const assignedResourceId = input.resourceId ?? entry.resourceId;
+        if (assignedResourceId && assignedResourceId === entry.resourceId && await db.getServiceSession(entry.id)) {
+          const snapshot = await getQueueSnapshot(entry.id);
+          return { queueEntry: entry, snapshot };
+        }
+      }
       if (!canTransitionQueue(entry.status, destination)) throw new TRPCError({ code: "CONFLICT", message: `Cannot transition from ${entry.status} to ${destination}.` });
       const transition = transitionEvent(entry.status, destination)!;
       const assignedResourceId = input.resourceId ?? entry.resourceId;
@@ -330,17 +337,17 @@ export const appRouter = router({
       if (assignedResourceId) await getOwnedResource(entry.businessId, assignedResourceId);
       const now = new Date();
       const timestampChanges = destination === "called" ? { calledAt: now } : destination === "in_service" ? { startedAt: now } : destination === "completed" ? { completedAt: now } : destination === "no_show" ? { noShowAt: now } : { cancelledAt: now };
+      let queueEntry;
       if (destination === "in_service" && assignedResourceId) {
-        const reservedResource = await db.reserveAvailableResource(assignedResourceId);
-        if (!reservedResource) throw new TRPCError({ code: "CONFLICT", message: "This resource was just assigned elsewhere. Choose another available resource." });
+        const started = await db.startQueueEntryAtomically({ queueEntryId: entry.id, from: entry.status as "called", resourceId: assignedResourceId, businessId: entry.businessId, serviceId: entry.serviceId ?? undefined, customerId: entry.customerId, startedAt: now });
+        if (started.kind === "resource_unavailable") throw new TRPCError({ code: "CONFLICT", message: "This resource was just assigned elsewhere. Choose another available resource." });
+        if (started.kind !== "started" || !started.queueEntry) throw new TRPCError({ code: "CONFLICT", message: "This queue entry changed before the action could be completed. Refresh the live queue and try again." });
+        queueEntry = started.queueEntry;
+      } else {
+        queueEntry = await db.transitionQueueEntry(entry.id, entry.status as "waiting" | "called" | "in_service", { status: destination, ...(assignedResourceId ? { resourceId: assignedResourceId } : {}), ...(["completed", "no_show", "cancelled"].includes(destination) ? { activeKey: null } : {}), ...timestampChanges });
       }
-      const queueEntry = await db.transitionQueueEntry(entry.id, entry.status as "waiting" | "called" | "in_service", { status: destination, ...(assignedResourceId ? { resourceId: assignedResourceId } : {}), ...(["completed", "no_show", "cancelled"].includes(destination) ? { activeKey: null } : {}), ...timestampChanges });
       if (!queueEntry) {
-        if (destination === "in_service" && assignedResourceId) await db.releaseResource(assignedResourceId);
         throw new TRPCError({ code: "CONFLICT", message: "This queue entry changed before the action could be completed. Refresh the live queue and try again." });
-      }
-      if (destination === "in_service" && assignedResourceId) {
-        await db.createServiceSession({ businessId: entry.businessId, queueEntryId: entry.id, resourceId: assignedResourceId, serviceId: entry.serviceId ?? undefined, customerId: entry.customerId, startedAt: now });
       }
       if (destination === "completed") {
         await db.completeServiceSession(entry.id, now);
@@ -353,6 +360,21 @@ export const appRouter = router({
       const eventName: RealtimeEventName = destination === "called" ? "queue:called" : destination === "in_service" ? "queue:started" : destination === "completed" ? "queue:completed" : destination === "no_show" ? "queue:no-show" : "queue:cancelled";
       emitMerchantEvent(event(eventName, entry.businessId, { queueEntry, snapshot }));
       emitUserEvent(entry.customerId, event(eventName, entry.businessId, { queueEntry, snapshot }));
+      await publishWaitTimeUpdates(entry.businessId);
+      return { queueEntry, snapshot };
+    }),
+    setPriority: protectedProcedure.input(z.object({ queueEntryId: z.string(), priority: z.number().int().min(0).max(2), reason: z.string().max(240).optional() })).mutation(async ({ ctx, input }) => {
+      const entry = await db.getQueueEntry(input.queueEntryId);
+      if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
+      await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
+      if (!["waiting", "called"].includes(entry.status)) throw new TRPCError({ code: "CONFLICT", message: "Only active waiting or called entries can be reprioritized." });
+      const queueEntry = await db.updateQueueEntry(entry.id, { priority: input.priority });
+      if (!queueEntry) throw new TRPCError({ code: "CONFLICT", message: "The queue entry changed before priority could be updated." });
+      await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, bookingId: entry.bookingId ?? undefined, queueEntryId: entry.id, eventType: "PRIORITY_CHANGED", metadata: { from: entry.priority, to: input.priority, reason: input.reason } });
+      const snapshot = await getQueueSnapshot(entry.id);
+      await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: { queueEntryId: entry.id, priority: input.priority } });
+      emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      emitUserEvent(entry.customerId, event("queue:updated", entry.businessId, { queueEntry, snapshot }));
       await publishWaitTimeUpdates(entry.businessId);
       return { queueEntry, snapshot };
     }),

@@ -2,6 +2,23 @@
 
 QueueSync’s application repository is ready for real operational data. Do not add fabricated businesses, bookings, queues, reviews, metrics, or analytics to demonstrate the product. Create test records through the merchant onboarding, resource, slot, booking, and queue controls.
 
+## Vercel web deployment
+
+The repository root is the correct Vercel **Root Directory**. QueueSync is a root-level full-stack repository whose React/Vite frontend lives in `client/`, while the root `vite.config.ts` owns the frontend build. Do not set Vercel's Root Directory to `client/` or `server/`.
+
+The committed `vercel.json` selects the web-only build and serves the compiled Vite output:
+
+| Setting | Value |
+|---|---|
+| Install Command | `npm ci` |
+| Build Command | `npm run build:web` |
+| Output Directory | `dist/public` |
+| Root Directory | repository root (`.`) |
+
+Vercel should host only the compiled React frontend. The Node/Express API and Socket.IO gateway require a persistent backend host; deploy them separately and set `VITE_API_BASE_URL` in Vercel to that HTTPS backend origin, without a trailing slash. The frontend then sends tRPC, OAuth callbacks, and Socket.IO traffic to the persistent backend. The SPA rewrite excludes `/api` so backend routes are not swallowed by the frontend fallback.
+
+Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_OAUTH_PORTAL_URL`, and `VITE_APP_ID`. Never put database URLs, service-role keys, JWT secrets, or other server credentials in a `VITE_` variable.
+
 ## Required configuration before the Supabase production migration
 
 | Value | Where to obtain it | Exposure rule | Purpose |
@@ -11,6 +28,7 @@ QueueSync’s application repository is ready for real operational data. Do not 
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase project settings | **Server only; never commit or expose in the desktop/web renderer** | Administrative migration and secure server automation. |
 | `SUPABASE_DB_URL` | Supabase database settings | Server only | PostgreSQL connection for the final database adapter. |
 | `QUEUESYNC_WEB_URL` | Your deployed QueueSync URL | Desktop build environment only | The URL loaded by the packaged Electron merchant app. |
+| `VITE_API_BASE_URL` | Persistent QueueSync backend URL | Browser-safe URL only | Routes tRPC, OAuth callback, and Socket.IO traffic from the Vercel frontend to the backend. |
 
 ## Supabase production database path
 
