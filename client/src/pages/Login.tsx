@@ -59,7 +59,7 @@ export default function Login() {
             <div className="flex items-center gap-2 font-bold text-primary"><LockKeyhole className="h-3.5 w-3.5" /> Demo credentials prefilled</div>
             <p className="mt-1">Email: test@mail.com · Password: 12341234</p>
           </div>
-          <Button type="submit" className="h-11 w-full" loading={login.isPending}>
+          <Button type="submit" className="h-11 w-full [&_svg]:animate-[spin_0.7s_linear_infinite]" loading={login.isPending} aria-live="polite">
             {login.isPending ? "Signing in…" : "Sign in to QueueSync"}
             {!login.isPending && <ArrowRight className="h-4 w-4" />}
           </Button>
