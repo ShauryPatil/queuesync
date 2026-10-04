@@ -8,6 +8,9 @@ import { registerStorageProxy } from "./storageProxy";
 import { appRouter } from "../routers";
 import { registerRealtimeGateway } from "../realtime";
 import { createContext } from "./context";
+import { sdk } from "./sdk";
+import * as db from "../db";
+import { COOKIE_NAME } from "@shared/const";
 import { serveStatic, setupVite } from "./vite";
 
 function isPortAvailable(port: number): Promise<boolean> {
@@ -38,6 +41,16 @@ async function startServer() {
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   registerStorageProxy(app);
   registerOAuthRoutes(app);
+  app.post("/api/visitor-exit", async (req, res) => {
+    try {
+      const user = await sdk.authenticateRequest(req);
+      await db.purgeUserData(user.id);
+      res.clearCookie(COOKIE_NAME, { path: "/" });
+      res.status(204).end();
+    } catch {
+      res.status(204).end();
+    }
+  });
   // tRPC API
   app.use(
     "/api/trpc",
