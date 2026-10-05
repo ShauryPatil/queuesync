@@ -47,7 +47,7 @@ For a modest capstone demonstration, the persistent managed application instance
 
 ## Windows merchant desktop package
 
-Before packaging, set `QUEUESYNC_WEB_URL` to the deployed `/merchant` URL. Run `pnpm desktop:build`; the installer output is written to `release/`. The app loads the same merchant workspace and backend as the web application and invokes native Windows notifications for authenticated queue and booking events.
+Before packaging, set `QUEUESYNC_WEB_URL` to the deployed `/merchant` URL. Run `npm run desktop:build`; the installer output is written to `release/`. The app loads the same merchant workspace and backend as the web application and invokes native Windows notifications for authenticated queue and booking events.
 
 ## Demonstration sequence
 
