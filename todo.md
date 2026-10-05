@@ -92,9 +92,9 @@
 - [x] Remove or redirect the legacy generic merchant slot-publishing surface so every visible slot action guides merchants through service-specific configuration.
 - [x] Document the deferred genuine-data demonstration handoff without generating artificial services, slots, bookings, queue records, notifications, or analytics.
 - [x] Diagnose the reported `npm install` errors against QueueSync’s package manager, lockfile, scripts, and runtime requirements.
-- [x] Make repository installation instructions deterministic for the npm package manager.
+- [x] Make repository installation instructions deterministic for the supported package manager without breaking the existing pnpm workflow.
 - [x] Prepare and validate the genuine service-backed live demonstration using only authentic merchant-provided details or existing persisted records.
-- [x] Make `npm install` followed by `npm run dev` the supported QueueSync development workflow.
+- [x] Make `npm install` followed by `npm run dev` a supported and validated QueueSync development workflow while preserving pnpm compatibility.
 - [x] Replace the remaining legacy generic slot form inputs with a direct service-specific configuration CTA.
 - [x] Remove obsolete generic slot state and mutation wiring from the merchant workspace.
 - [x] Add a UI contract regression proving visible slot publishing routes directly to service-specific configuration.

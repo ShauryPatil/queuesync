@@ -6,16 +6,22 @@ The product records booking, queue, resource, and service events in the database
 
 ## Installation and local development
 
-QueueSync uses **npm**. Use Node.js 20 or newer and run the standard React/Vite development workflow:
+QueueSync supports **npm and pnpm**. Use Node.js 20 or newer and run the npm workflow:
 
 ```bash
 npm install
 npm run dev
 ```
 
-The committed `package-lock.json` makes installation reproducible. `npm run dev` starts the full QueueSync development server, serving the React TypeScript client and its API from the same local process.
+The committed `package-lock.json` makes the npm install reproducible. The repository also retains its pnpm lockfile, workspace patch configuration, and package-manager metadata, so the equivalent pnpm workflow is:
 
-Run `npm run check` for static type validation and `npm test` for the core test suite. Use `npm run desktop:dev` to open the Electron merchant shell.
+```bash
+corepack enable
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+Run `npm run check` or `pnpm check` for static type validation and `npm test` or `pnpm test` for the core test suite. Use `npm run desktop:dev` or `pnpm desktop:dev` to open the Electron merchant shell.
 
 ## Documentation
 
