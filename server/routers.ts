@@ -118,9 +118,8 @@ export const appRouter = router({
       ctx.res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: 365 * 24 * 60 * 60 * 1000 });
       return user;
     }),
-    logout: publicProcedure.mutation(async ({ ctx }) => {
-      if (ctx.user) await db.purgeUserData(ctx.user.id);
-      ctx.res.clearCookie(COOKIE_NAME, getSessionCookieOptions(ctx.req));
+    logout: publicProcedure.mutation(({ ctx }) => {
+      ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 });
       return { success: true } as const;
     }),
   }),

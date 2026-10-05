@@ -8,48 +8,6 @@ type UseAuthOptions = {
   redirectPath?: string;
 };
 
-let removeExitCleanup: (() => void) | null = null;
-let exitCleanupRefs = 0;
-
-function registerExitCleanup() {
-  exitCleanupRefs += 1;
-  if (removeExitCleanup) {
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      exitCleanupRefs -= 1;
-      if (exitCleanupRefs === 0) removeExitCleanup?.();
-    };
-  }
-  let sent = false;
-  const purge = () => {
-    if (sent) return;
-    sent = true;
-    const body = new Blob(["{}"], { type: "application/json" });
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon("/api/visitor-exit", body);
-    } else {
-      void fetch("/api/visitor-exit", { method: "POST", body, credentials: "include", keepalive: true });
-    }
-  };
-  window.addEventListener("pagehide", purge);
-  window.addEventListener("beforeunload", purge);
-  removeExitCleanup = () => {
-    window.removeEventListener("pagehide", purge);
-    window.removeEventListener("beforeunload", purge);
-    removeExitCleanup = null;
-    exitCleanupRefs = 0;
-  };
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    exitCleanupRefs -= 1;
-    if (exitCleanupRefs === 0) removeExitCleanup?.();
-  };
-}
-
 export function useAuth(options?: UseAuthOptions) {
   // Start the local demo login only from the redirect effect, never during render.
   const { redirectOnUnauthenticated = false, redirectPath } = options ?? {};
@@ -78,8 +36,6 @@ export function useAuth(options?: UseAuthOptions) {
       }
       throw error;
     } finally {
-      removeExitCleanup?.();
-      localStorage.removeItem("manus-runtime-user-info");
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
     }
@@ -103,12 +59,6 @@ export function useAuth(options?: UseAuthOptions) {
     logoutMutation.error,
     logoutMutation.isPending,
   ]);
-
-  useEffect(() => {
-    if (state.user) return registerExitCleanup();
-    removeExitCleanup?.();
-    return undefined;
-  }, [state.user]);
 
   useEffect(() => {
     if (!redirectOnUnauthenticated) return;

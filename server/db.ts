@@ -66,48 +66,6 @@ export async function getUserByOpenId(openId: string) {
   return (await db.select().from(users).where(eq(users.openId, openId)).limit(1))[0];
 }
 
-export async function purgeUserData(userId: number) {
-  const db = await requireDb();
-  return db.transaction(async tx => {
-    const ownedBusinesses = await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerId, userId));
-    const businessIds = ownedBusinesses.map(row => row.id);
-    const ownedResources = businessIds.length ? await tx.select({ id: resources.id }).from(resources).where(inArray(resources.businessId, businessIds)) : [];
-    const ownedServices = businessIds.length ? await tx.select({ id: services.id }).from(services).where(inArray(services.businessId, businessIds)) : [];
-    const resourceIds = ownedResources.map(row => row.id);
-    const serviceIds = ownedServices.map(row => row.id);
-
-    if (businessIds.length) {
-      await tx.delete(serviceSessions).where(inArray(serviceSessions.businessId, businessIds));
-      await tx.delete(eventLogs).where(inArray(eventLogs.businessId, businessIds));
-      await tx.delete(notifications).where(inArray(notifications.businessId, businessIds));
-      await tx.delete(queueEntries).where(inArray(queueEntries.businessId, businessIds));
-      await tx.delete(bookings).where(inArray(bookings.businessId, businessIds));
-      await tx.delete(slots).where(inArray(slots.businessId, businessIds));
-      await tx.delete(resourceSchedules).where(inArray(resourceSchedules.businessId, businessIds));
-      if (resourceIds.length || serviceIds.length) {
-        await tx.delete(resourceServices).where(or(
-          resourceIds.length ? inArray(resourceServices.resourceId, resourceIds) : sql`false`,
-          serviceIds.length ? inArray(resourceServices.serviceId, serviceIds) : sql`false`,
-        ));
-      }
-      if (resourceIds.length) await tx.delete(resources).where(inArray(resources.id, resourceIds));
-      if (serviceIds.length) await tx.delete(services).where(inArray(services.id, serviceIds));
-      await tx.delete(businessMembers).where(inArray(businessMembers.businessId, businessIds));
-      await tx.delete(businesses).where(inArray(businesses.id, businessIds));
-    }
-
-    await tx.delete(serviceSessions).where(eq(serviceSessions.customerId, userId));
-    await tx.delete(eventLogs).where(eq(eventLogs.actorId, userId));
-    await tx.delete(notifications).where(eq(notifications.userId, userId));
-    await tx.delete(queueEntries).where(eq(queueEntries.customerId, userId));
-    await tx.delete(bookings).where(eq(bookings.customerId, userId));
-    await tx.delete(businessMembers).where(eq(businessMembers.userId, userId));
-    await tx.delete(profiles).where(eq(profiles.userId, userId));
-    await tx.delete(users).where(eq(users.id, userId));
-    return { success: true as const, deletedBusinessCount: businessIds.length };
-  });
-}
-
 export async function getProfile(userId: number) {
   const db = await requireDb();
   return (await db.select().from(profiles).where(eq(profiles.userId, userId)).limit(1))[0];
