@@ -37,7 +37,7 @@ export function useAuth(options?: UseAuthOptions) {
       }
       throw error;
     } finally {
-      await supabase.auth.signOut().catch(() => undefined);
+      await supabase?.auth.signOut().catch(() => undefined);
       // Clear the Preview token and Supabase browser session as well as the
       // QueueSync HTTP-only cookie cleared by the logout mutation.
       try {

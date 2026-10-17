@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Brand } from "@/components/CustomerNav";
-import { exchangeSupabaseSession, isEmailConfirmationDisabled, supabase } from "@/lib/supabase";
+import { exchangeSupabaseSession, getSupabaseClient, isEmailConfirmationDisabled } from "@/lib/supabase";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "wouter";
@@ -23,6 +23,7 @@ export default function SignIn() {
         setConfirmationRequired(true);
         return;
       }
+      const supabase = getSupabaseClient();
       const result = mode === "signin"
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
         : await supabase.auth.signUp({ email: email.trim(), password });

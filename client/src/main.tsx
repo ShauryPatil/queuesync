@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
-import { exchangeSupabaseSession, supabase } from "./lib/supabase";
+import { exchangeSupabaseSession, isSupabaseConfigured, supabase } from "./lib/supabase";
 import "./index.css";
 
 const queryClient = new QueryClient();
@@ -41,7 +41,7 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
-      url: "/api/trpc",
+      url: `${(import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, "")}/api/trpc`,
       transformer: superjson,
       headers() {
         // Preview auto-login fallback: when the browser blocks iframe cookies
@@ -74,14 +74,16 @@ const trpcClient = trpc.createClient({
 });
 
 async function bootstrap() {
-  // Magic-link callbacks are parsed by Supabase before the app's auth query runs.
-  const { data, error } = await supabase.auth.getSession();
-  if (error) console.error("[Auth] Could not restore Supabase session", error.message);
-  if (data.session?.access_token) {
-    try {
-      await exchangeSupabaseSession(data.session.access_token);
-    } catch (syncError) {
-      console.error("[Auth] Could not establish QueueSync session", syncError instanceof Error ? syncError.message : "unknown error");
+  if (isSupabaseConfigured && supabase) {
+    // Magic-link callbacks are parsed by Supabase before the app's auth query runs.
+    const { data, error } = await supabase.auth.getSession();
+    if (error) console.error("[Auth] Could not restore Supabase session", error.message);
+    if (data.session?.access_token) {
+      try {
+        await exchangeSupabaseSession(data.session.access_token);
+      } catch (syncError) {
+        console.error("[Auth] Could not establish QueueSync session", syncError instanceof Error ? syncError.message : "unknown error");
+      }
     }
   }
 

@@ -17,7 +17,7 @@ The committed `vercel.json` selects the web-only build and serves the compiled V
 
 Vercel should host only the compiled React frontend. The Node/Express API and Socket.IO gateway require a persistent backend host; deploy them separately and set `VITE_API_BASE_URL` in Vercel to that HTTPS backend origin, without a trailing slash. The frontend then sends tRPC, OAuth callbacks, and Socket.IO traffic to the persistent backend. The SPA rewrite excludes `/api` so backend routes are not swallowed by the frontend fallback.
 
-Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_OAUTH_PORTAL_URL`, and `VITE_APP_ID`. Never put database URLs, service-role keys, JWT secrets, or other server credentials in a `VITE_` variable.
+Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`. The last two configure the email/password sign-in client. `VITE_API_BASE_URL` must point to the separately deployed persistent QueueSync backend; without it, API and session requests go to the static Vercel site and fail. Never put database URLs, service-role keys, JWT secrets, or other server credentials in a `VITE_` variable.
 
 ## Required configuration before the Supabase production migration
 
