@@ -15,3 +15,9 @@ The queue state machine permits `waiting → called → in_service → completed
 
 For deployments requiring continuously connected Socket.IO clients, QueueSync should run on a persistent single-process service. The same codebase remains compatible with a managed project database during development and includes a Supabase migration path for the required PostgreSQL deployment.
 
+## Current product phase
+
+The active implementation phase is the customer website, merchant website, shared API, realtime queue engine, and Supabase/PostgreSQL database. Customer intake fields are defined per service and validated by the server. Queue priority levels are configured per business, and priority changes retain an actor, timestamp, optional reason, event record, and updated customer position.
+
+The existing Electron shell is not being expanded in this phase. A later merchant desktop phase may add a local read cache and a synchronization engine, but the central QueueSync database remains the sole operational source of truth. Offline actions that need global queue ordering or conflict checks must wait for server confirmation; the app must not imply that disconnected changes are already live.
+

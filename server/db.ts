@@ -1,5 +1,8 @@
-import { and, asc, avg, count, desc, eq, gt, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
+import { and, asc, avg, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { Pool } from "pg";
 import { nanoid } from "nanoid";
 import {
   bookings,
@@ -17,11 +20,14 @@ import {
   slots,
   users,
   type InsertUser,
-} from "../drizzle/schema";
+} from "../drizzle/schema.postgres";
 import { calculateResourceUtilization, roundedMetric } from "./analytics-metrics";
 import type { QueueStageColors } from "../shared/queueStageColors";
+import { DEFAULT_QUEUE_PRIORITIES } from "../shared/queuePriorities";
+import type { QueuePriorityOption, ServiceIntakeField } from "../shared/types";
 
 let database: ReturnType<typeof drizzle> | null = null;
+let pool: Pool | null = null;
 
 class AtomicStartRollback extends Error {
   constructor(public readonly kind: "resource_unavailable" | "queue_changed") {
@@ -30,8 +36,21 @@ class AtomicStartRollback extends Error {
 }
 
 export async function getDb() {
-  if (!database && process.env.DATABASE_URL) database = drizzle(process.env.DATABASE_URL);
+  const connectionString = process.env.SUPABASE_DB_URL;
+  if (!database && connectionString) {
+    const caPath = process.env.SUPABASE_DB_CA_CERT;
+    if (!caPath) throw new Error("SUPABASE_DB_CA_CERT must point to the Supabase database CA certificate.");
+    const ca = readFileSync(path.resolve(process.cwd(), caPath), "utf8");
+    pool = new Pool({ connectionString, ssl: { ca, rejectUnauthorized: true }, max: 5 });
+    database = drizzle(pool);
+  }
   return database;
+}
+
+export async function closeDb() {
+  if (pool) await pool.end();
+  pool = null;
+  database = null;
 }
 
 async function requireDb() {
@@ -54,10 +73,16 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     values.role = user.role;
     updates.role = user.role;
   }
-  await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updates });
+  await db.insert(users).values(values).onConflictDoUpdate({ target: users.openId, set: updates });
   const stored = (await db.select().from(users).where(eq(users.openId, user.openId)).limit(1))[0];
   if (stored) {
-    await db.insert(profiles).values({ userId: stored.id, displayName: stored.name ?? undefined }).onDuplicateKeyUpdate({ set: { displayName: stored.name ?? undefined } });
+    if (stored.name) {
+      await db.insert(profiles).values({ userId: stored.id, displayName: stored.name }).onConflictDoUpdate({ target: profiles.userId, set: { displayName: stored.name } });
+    } else {
+      // A missing name is normal for email/password signup. Create the profile
+      // without a display name and preserve any name already set on conflict.
+      await db.insert(profiles).values({ userId: stored.id }).onConflictDoNothing({ target: profiles.userId });
+    }
   }
 }
 
@@ -154,14 +179,14 @@ export async function isResourceAssignedToService(resourceId: string, serviceId:
   return Boolean((await db.select({ id: resourceServices.id }).from(resourceServices).where(and(eq(resourceServices.resourceId, resourceId), eq(resourceServices.serviceId, serviceId))).limit(1))[0]);
 }
 
-export async function createService(input: { businessId: string; name: string; description?: string; durationMinutes: number; capacity: number; priceCents?: number }) {
+export async function createService(input: { businessId: string; name: string; description?: string; durationMinutes: number; capacity: number; priceCents?: number; intakeFields?: ServiceIntakeField[] }) {
   const db = await requireDb();
   const serviceId = nanoid(20);
   await db.insert(services).values({ id: serviceId, ...input, status: "active" });
   return (await db.select().from(services).where(eq(services.id, serviceId)).limit(1))[0];
 }
 
-export async function updateService(serviceId: string, changes: Partial<{ name: string; description: string; durationMinutes: number; capacity: number; priceCents: number | null; status: "active" | "inactive" }>) {
+export async function updateService(serviceId: string, changes: Partial<{ name: string; description: string; durationMinutes: number; capacity: number; priceCents: number | null; status: "active" | "inactive"; intakeFields: ServiceIntakeField[] }>) {
   const db = await requireDb();
   await db.update(services).set(changes).where(eq(services.id, serviceId));
   return (await db.select().from(services).where(eq(services.id, serviceId)).limit(1))[0];
@@ -169,7 +194,7 @@ export async function updateService(serviceId: string, changes: Partial<{ name: 
 
 export async function assignServiceToResource(resourceId: string, serviceId: string) {
   const db = await requireDb();
-  await db.insert(resourceServices).values({ resourceId, serviceId }).onDuplicateKeyUpdate({ set: { updatedAt: new Date() } });
+  await db.insert(resourceServices).values({ resourceId, serviceId }).onConflictDoUpdate({ target: [resourceServices.resourceId, resourceServices.serviceId], set: { updatedAt: new Date() } });
   return (await db.select().from(resourceServices).where(and(eq(resourceServices.resourceId, resourceId), eq(resourceServices.serviceId, serviceId))).limit(1))[0];
 }
 
@@ -215,6 +240,22 @@ export async function updateBusinessQueueStageColors(businessId: string, queueSt
   return getBusinessById(businessId);
 }
 
+export async function getBusinessQueuePriorities(businessId: string): Promise<QueuePriorityOption[]> {
+  const business = await getBusinessById(businessId);
+  const configured = business?.settings?.queuePriorities;
+  if (!Array.isArray(configured)) return DEFAULT_QUEUE_PRIORITIES;
+  const valid = configured.filter((option): option is QueuePriorityOption => Boolean(option) && typeof option === "object" && typeof option.id === "string" && typeof option.label === "string" && typeof option.weight === "number");
+  return valid.some(option => option.weight === 0) ? valid : DEFAULT_QUEUE_PRIORITIES;
+}
+
+export async function updateBusinessQueuePriorities(businessId: string, queuePriorities: QueuePriorityOption[]) {
+  const db = await requireDb();
+  const business = await getBusinessById(businessId);
+  if (!business) return undefined;
+  await db.update(businesses).set({ settings: { ...(business.settings ?? {}), queuePriorities } }).where(eq(businesses.id, businessId));
+  return getBusinessById(businessId);
+}
+
 export async function createResource(input: { businessId: string; name: string; resourceType: string; description?: string; capacity: number; configuredServiceDurationMinutes: number; isPublic: "yes" | "no" }) {
   const db = await requireDb();
   const resourceId = nanoid(20);
@@ -230,9 +271,8 @@ export async function updateResource(resourceId: string, changes: Partial<{ name
 
 export async function reserveAvailableResource(resourceId: string) {
   const db = await requireDb();
-  const result = await db.update(resources).set({ status: "busy" }).where(and(eq(resources.id, resourceId), eq(resources.status, "available")));
-  const affectedRows = Number((result as unknown as { affectedRows?: number }).affectedRows ?? 0);
-  if (!affectedRows) return undefined;
+  const result = await db.update(resources).set({ status: "busy" }).where(and(eq(resources.id, resourceId), eq(resources.status, "available"))).returning({ id: resources.id });
+  if (!result.length) return undefined;
   return (await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1))[0];
 }
 
@@ -259,20 +299,31 @@ export async function getSlot(slotId: string) {
   return (await db.select().from(slots).where(eq(slots.id, slotId)).limit(1))[0];
 }
 
-export async function hasBookingConflict(input: { resourceId: string; startsAt: Date; endsAt: Date; excludeBookingId?: string }) {
-  const db = await requireDb();
-  const conditions = [eq(bookings.resourceId, input.resourceId), inArray(bookings.status, ["pending", "confirmed"]), lt(bookings.startsAt, input.endsAt), sql`${bookings.endsAt} > ${input.startsAt}`];
-  if (input.excludeBookingId) conditions.push(sql`${bookings.id} <> ${input.excludeBookingId}`);
-  const conflicting = await db.select({ id: bookings.id }).from(bookings).where(and(...conditions)).limit(1);
-  return conflicting.length > 0;
-}
-
-export async function createBooking(input: { businessId: string; customerId: number; resourceId: string; serviceId?: string; slotId?: string; startsAt: Date; endsAt: Date; notes?: string }) {
+export async function createBookingIfAvailable(input: { businessId: string; customerId: number; resourceId: string; serviceId?: string; slotId: string; startsAt: Date; endsAt: Date; notes?: string }) {
   const db = await requireDb();
   const bookingId = nanoid(20);
   const now = new Date();
-  await db.insert(bookings).values({ id: bookingId, ...input, status: "confirmed", bookingConfirmedAt: now });
-  return (await db.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1))[0];
+  return db.transaction(async tx => {
+    // Lock the resource first so every booking attempt for it is serialized,
+    // including attempts for overlapping slots with different slot IDs.
+    const [resource] = await tx.select().from(resources).where(and(eq(resources.id, input.resourceId), eq(resources.businessId, input.businessId))).for("update");
+    if (!resource || resource.status === "offline" || resource.status === "maintenance") return undefined;
+
+    const [slot] = await tx.select().from(slots).where(eq(slots.id, input.slotId)).for("update");
+    if (!slot || slot.businessId !== input.businessId || slot.resourceId !== input.resourceId || slot.status !== "available" || slot.startsAt.getTime() !== input.startsAt.getTime() || slot.endsAt.getTime() !== input.endsAt.getTime() || (slot.serviceId && slot.serviceId !== input.serviceId)) return undefined;
+
+    const [overlap] = await tx.select({ total: count(bookings.id) }).from(bookings).where(and(
+      eq(bookings.resourceId, input.resourceId),
+      inArray(bookings.status, ["pending", "confirmed"]),
+      lt(bookings.startsAt, input.endsAt),
+      sql`${bookings.endsAt} > ${input.startsAt}`,
+    ));
+    const capacity = Math.min(slot.capacity, resource.capacity);
+    if (Number(overlap?.total ?? 0) >= capacity) return undefined;
+
+    await tx.insert(bookings).values({ id: bookingId, ...input, status: "confirmed", bookingConfirmedAt: now });
+    return (await tx.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1))[0];
+  });
 }
 
 export async function getCustomerBooking(bookingId: string, customerId: number) {
@@ -314,19 +365,19 @@ export async function getLatestCustomerQueue(businessId: string, customerId: num
   return (await db.select().from(queueEntries).where(and(eq(queueEntries.businessId, businessId), eq(queueEntries.customerId, customerId))).orderBy(desc(queueEntries.joinedAt), desc(queueEntries.id)).limit(1))[0];
 }
 
-export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; priority?: number }) {
+export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; intakeResponses?: Record<string, string | boolean>; priorityLabel?: string; priorityWeight?: number }) {
   const db = await requireDb();
   const queueEntryId = nanoid(20);
-  await db.insert(queueEntries).values({ id: queueEntryId, ...input, priority: input.priority ?? 0, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting" });
+  await db.insert(queueEntries).values({ id: queueEntryId, ...input, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting", priorityLabel: input.priorityLabel ?? "Normal", priorityWeight: input.priorityWeight ?? 0 });
   return getQueueEntry(queueEntryId);
 }
 
 export async function listLiveQueue(businessId: string) {
   const db = await requireDb();
-  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
+  return db.select({ entry: queueEntries, customer: users, resource: resources, service: services }).from(queueEntries).innerJoin(users, eq(users.id, queueEntries.customerId)).leftJoin(resources, eq(resources.id, queueEntries.resourceId)).leftJoin(services, eq(services.id, queueEntries.serviceId)).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))).orderBy(desc(queueEntries.priorityWeight), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
-export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; priority: number; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string }>) {
+export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ status: "waiting" | "called" | "in_service" | "completed" | "no_show" | "cancelled"; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date; estimatedWaitMinutes: number; estimationBasis: string; intakeResponses: Record<string, string | boolean>; priorityLabel: string; priorityWeight: number; priorityChangedAt: Date; priorityChangedBy: number; priorityReason: string | null }>) {
   const db = await requireDb();
   await db.update(queueEntries).set(changes).where(eq(queueEntries.id, queueEntryId));
   return getQueueEntry(queueEntryId);
@@ -334,9 +385,8 @@ export async function updateQueueEntry(queueEntryId: string, changes: Partial<{ 
 
 export async function transitionQueueEntry(queueEntryId: string, from: "waiting" | "called" | "in_service", changes: Partial<{ status: "called" | "in_service" | "completed" | "no_show" | "cancelled"; resourceId: string; activeKey: string | null; calledAt: Date; startedAt: Date; completedAt: Date; noShowAt: Date; cancelledAt: Date }>) {
   const db = await requireDb();
-  const result = await db.update(queueEntries).set(changes).where(and(eq(queueEntries.id, queueEntryId), eq(queueEntries.status, from)));
-  const affectedRows = Number((result as unknown as { affectedRows?: number }).affectedRows ?? 0);
-  if (!affectedRows) return undefined;
+  const result = await db.update(queueEntries).set(changes).where(and(eq(queueEntries.id, queueEntryId), eq(queueEntries.status, from))).returning({ id: queueEntries.id });
+  if (!result.length) return undefined;
   return getQueueEntry(queueEntryId);
 }
 
@@ -344,16 +394,28 @@ export async function startQueueEntryAtomically(input: { queueEntryId: string; f
   const db = await requireDb();
   try {
     return await db.transaction(async tx => {
-      const reservation = await tx.update(resources).set({ status: "busy" }).where(and(eq(resources.id, input.resourceId), eq(resources.status, "available")));
-      const reservedRows = Number((reservation as unknown as { affectedRows?: number }).affectedRows ?? 0);
-      if (!reservedRows) throw new AtomicStartRollback("resource_unavailable");
+      const reserved = await tx.update(resources)
+        .set({ status: "busy" })
+        .where(and(eq(resources.id, input.resourceId), eq(resources.status, "available")))
+        .returning({ id: resources.id });
+      if (!reserved.length) throw new AtomicStartRollback("resource_unavailable");
 
-      const transition = await tx.update(queueEntries).set({ status: "in_service", resourceId: input.resourceId, startedAt: input.startedAt }).where(and(eq(queueEntries.id, input.queueEntryId), eq(queueEntries.status, input.from)));
-      const transitionedRows = Number((transition as unknown as { affectedRows?: number }).affectedRows ?? 0);
-      if (!transitionedRows) throw new AtomicStartRollback("queue_changed");
+      const transitioned = await tx.update(queueEntries)
+        .set({ status: "in_service", resourceId: input.resourceId, startedAt: input.startedAt })
+        .where(and(eq(queueEntries.id, input.queueEntryId), eq(queueEntries.status, input.from)))
+        .returning({ id: queueEntries.id });
+      if (!transitioned.length) throw new AtomicStartRollback("queue_changed");
 
       const sessionId = nanoid(20);
-      await tx.insert(serviceSessions).values({ id: sessionId, businessId: input.businessId, queueEntryId: input.queueEntryId, resourceId: input.resourceId, serviceId: input.serviceId, customerId: input.customerId, startedAt: input.startedAt });
+      await tx.insert(serviceSessions).values({
+        id: sessionId,
+        businessId: input.businessId,
+        queueEntryId: input.queueEntryId,
+        resourceId: input.resourceId,
+        serviceId: input.serviceId,
+        customerId: input.customerId,
+        startedAt: input.startedAt,
+      });
       const queueEntry = (await tx.select().from(queueEntries).where(eq(queueEntries.id, input.queueEntryId)).limit(1))[0];
       const serviceSession = (await tx.select().from(serviceSessions).where(eq(serviceSessions.id, sessionId)).limit(1))[0];
       return { kind: "started" as const, queueEntry, serviceSession };
@@ -393,14 +455,13 @@ export async function getHistoricalAverageDuration(businessId: string, resourceI
   return { averageMinutes: row?.average ? Math.round(Number(row.average)) : null, samples: Number(row?.samples ?? 0) };
 }
 
-export async function getQueueEntriesAhead(businessId: string, joinedAt: Date, queueEntryId: string, resourceId?: string) {
+export async function getQueueEntriesAhead(businessId: string, joinedAt: Date, queueEntryId: string, resourceId?: string, priorityWeight = 0) {
   const db = await requireDb();
-  const current = (await db.select({ priority: queueEntries.priority }).from(queueEntries).where(eq(queueEntries.id, queueEntryId)).limit(1))[0];
-  const currentPriority = current?.priority ?? 0;
-  const earlierOrHigher = or(gt(queueEntries.priority, currentPriority), and(eq(queueEntries.priority, currentPriority), or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)))));
-  const conditions = [eq(queueEntries.businessId, businessId), earlierOrHigher, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
+  const joinedEarlier = or(lt(queueEntries.joinedAt, joinedAt), and(eq(queueEntries.joinedAt, joinedAt), lt(queueEntries.id, queueEntryId)));
+  const hasHigherPriority = or(sql`${queueEntries.priorityWeight} > ${priorityWeight}`, and(eq(queueEntries.priorityWeight, priorityWeight), joinedEarlier));
+  const conditions = [eq(queueEntries.businessId, businessId), hasHigherPriority, inArray(queueEntries.status, ["waiting", "called", "in_service"])];
   if (resourceId) conditions.push(sql`(${queueEntries.resourceId} = ${resourceId} OR ${queueEntries.resourceId} IS NULL)`);
-  return db.select().from(queueEntries).where(and(...conditions)).orderBy(desc(queueEntries.priority), asc(queueEntries.joinedAt), asc(queueEntries.id));
+  return db.select().from(queueEntries).where(and(...conditions)).orderBy(desc(queueEntries.priorityWeight), asc(queueEntries.joinedAt), asc(queueEntries.id));
 }
 
 export async function listAvailableResources(businessId: string, resourceId?: string) {

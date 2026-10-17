@@ -23,8 +23,20 @@ create index sessions_business_time_idx on public.service_sessions (business_id,
 create index events_business_time_idx on public.event_logs (business_id, occurred_at desc);
 create index notifications_user_read_idx on public.notifications (user_id, read_at, created_at desc);
 
-create or replace function public.is_business_member(target_business_id uuid) returns boolean language sql stable security definer set search_path = public as $$ select exists (select 1 from public.business_members where business_id = target_business_id and user_id = auth.uid()) $$;
-create or replace function public.is_business_owner(target_business_id uuid) returns boolean language sql stable security definer set search_path = public as $$ select exists (select 1 from public.business_members where business_id = target_business_id and user_id = auth.uid() and role = 'owner') $$;
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to anon, authenticated;
+
+create or replace function private.is_business_member(target_business_id uuid)
+returns boolean language sql stable security definer set search_path = pg_catalog, public
+as $$ select exists (select 1 from public.business_members where business_id = target_business_id and user_id = (select auth.uid())) $$;
+create or replace function private.is_business_owner(target_business_id uuid)
+returns boolean language sql stable security definer set search_path = pg_catalog, public
+as $$ select exists (select 1 from public.business_members where business_id = target_business_id and user_id = (select auth.uid()) and role = 'owner') $$;
+revoke all on function private.is_business_member(uuid) from public;
+revoke all on function private.is_business_owner(uuid) from public;
+grant execute on function private.is_business_member(uuid) to anon, authenticated;
+grant execute on function private.is_business_owner(uuid) to anon, authenticated;
 
 alter table public.profiles enable row level security;
 alter table public.businesses enable row level security;
@@ -39,24 +51,24 @@ alter table public.event_logs enable row level security;
 alter table public.notifications enable row level security;
 
 create policy "profiles_own" on public.profiles for all using (id = auth.uid()) with check (id = auth.uid());
-create policy "business_public_read" on public.businesses for select using (is_active or public.is_business_member(id));
-create policy "business_owner_manage" on public.businesses for update using (public.is_business_owner(id));
-create policy "business_member_read" on public.business_members for select using (user_id = auth.uid() or public.is_business_member(business_id));
-create policy "business_member_owner_manage" on public.business_members for all using (public.is_business_owner(business_id));
-create policy "resources_public_read" on public.resources for select using (is_public or public.is_business_member(business_id));
-create policy "resources_member_manage" on public.resources for all using (public.is_business_member(business_id));
+create policy "business_public_read" on public.businesses for select using (is_active or private.is_business_member(id));
+create policy "business_owner_manage" on public.businesses for update using (private.is_business_owner(id));
+create policy "business_member_read" on public.business_members for select using (user_id = auth.uid() or private.is_business_member(business_id));
+create policy "business_member_owner_manage" on public.business_members for all using (private.is_business_owner(business_id)) with check (private.is_business_owner(business_id));
+create policy "resources_public_read" on public.resources for select using (is_public or private.is_business_member(business_id));
+create policy "resources_member_manage" on public.resources for all using (private.is_business_member(business_id)) with check (private.is_business_member(business_id));
 create policy "schedules_public_read" on public.resource_schedules for select using (exists (select 1 from public.businesses where id = business_id and is_active));
-create policy "schedules_member_manage" on public.resource_schedules for all using (public.is_business_member(business_id));
-create policy "slots_public_read" on public.slots for select using (status = 'available' or public.is_business_member(business_id));
-create policy "slots_member_manage" on public.slots for all using (public.is_business_member(business_id));
-create policy "bookings_customer_or_member" on public.bookings for select using (customer_id = auth.uid() or public.is_business_member(business_id));
+create policy "schedules_member_manage" on public.resource_schedules for all using (private.is_business_member(business_id)) with check (private.is_business_member(business_id));
+create policy "slots_public_read" on public.slots for select using (status = 'available' or private.is_business_member(business_id));
+create policy "slots_member_manage" on public.slots for all using (private.is_business_member(business_id)) with check (private.is_business_member(business_id));
+create policy "bookings_customer_or_member" on public.bookings for select using (customer_id = auth.uid() or private.is_business_member(business_id));
 create policy "bookings_customer_create" on public.bookings for insert with check (customer_id = auth.uid());
-create policy "bookings_customer_or_member_update" on public.bookings for update using (customer_id = auth.uid() or public.is_business_member(business_id));
-create policy "queue_customer_or_member" on public.queue_entries for select using (customer_id = auth.uid() or public.is_business_member(business_id));
+create policy "bookings_customer_or_member_update" on public.bookings for update using (customer_id = auth.uid() or private.is_business_member(business_id)) with check (customer_id = auth.uid() or private.is_business_member(business_id));
+create policy "queue_customer_or_member" on public.queue_entries for select using (customer_id = auth.uid() or private.is_business_member(business_id));
 create policy "queue_customer_create" on public.queue_entries for insert with check (customer_id = auth.uid());
-create policy "queue_customer_or_member_update" on public.queue_entries for update using (customer_id = auth.uid() or public.is_business_member(business_id));
-create policy "sessions_member_read" on public.service_sessions for select using (customer_id = auth.uid() or public.is_business_member(business_id));
-create policy "sessions_member_manage" on public.service_sessions for all using (public.is_business_member(business_id));
-create policy "events_member_read" on public.event_logs for select using (public.is_business_member(business_id));
-create policy "events_member_write" on public.event_logs for insert with check (public.is_business_member(business_id));
+create policy "queue_customer_or_member_update" on public.queue_entries for update using (customer_id = auth.uid() or private.is_business_member(business_id)) with check (customer_id = auth.uid() or private.is_business_member(business_id));
+create policy "sessions_member_read" on public.service_sessions for select using (customer_id = auth.uid() or private.is_business_member(business_id));
+create policy "sessions_member_manage" on public.service_sessions for all using (private.is_business_member(business_id)) with check (private.is_business_member(business_id));
+create policy "events_member_read" on public.event_logs for select using (private.is_business_member(business_id));
+create policy "events_member_write" on public.event_logs for insert with check (private.is_business_member(business_id));
 create policy "notifications_own" on public.notifications for all using (user_id = auth.uid()) with check (user_id = auth.uid());

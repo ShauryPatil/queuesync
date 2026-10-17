@@ -2,7 +2,6 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
-import { sdk } from "./_core/sdk";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import * as db from "./db";
@@ -11,6 +10,8 @@ import { emitMerchantEvent, emitPublicBusinessEvent, emitUserEvent } from "./rea
 import { deriveWaitEstimate } from "./wait-time";
 import type { QueueStatus, RealtimeEventName } from "../shared/types";
 import { QUEUE_STAGE_KEYS, resolveQueueStageColors } from "../shared/queueStageColors";
+import { SERVICE_INTAKE_FIELD_TYPES } from "../shared/types";
+import { validateIntakeResponses } from "./service-intake";
 
 const businessInput = z.object({
   name: z.string().min(2).max(160),
@@ -39,7 +40,22 @@ const serviceInput = z.object({
   durationMinutes: z.number().int().min(5).max(480).default(30),
   capacity: z.number().int().min(1).max(100).default(1),
   priceCents: z.number().int().min(0).max(10_000_000).optional(),
+  intakeFields: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{1,64}$/), label: z.string().trim().min(1).max(100), type: z.enum(SERVICE_INTAKE_FIELD_TYPES), required: z.boolean(), options: z.array(z.string().trim().min(1).max(100)).max(20).optional() }).superRefine((field, ctx) => {
+    if (field.type === "select" && !field.options?.length) ctx.addIssue({ code: "custom", message: "Select fields need at least one option.", path: ["options"] });
+    if (field.type !== "select" && field.options?.length) ctx.addIssue({ code: "custom", message: "Only select fields can have options.", path: ["options"] });
+  })).max(12).default([]),
 });
+
+const queuePrioritiesInput = z.array(z.object({ id: z.string().regex(/^[a-z0-9-]{1,40}$/), label: z.string().trim().min(1).max(40), weight: z.number().int().min(0).max(100) })).min(2).max(8).superRefine((items, ctx) => {
+  if (!items.some(item => item.weight === 0)) ctx.addIssue({ code: "custom", message: "Keep one normal-priority level with weight 0." });
+  if (new Set(items.map(item => item.id)).size !== items.length) ctx.addIssue({ code: "custom", message: "Priority level identifiers must be unique." });
+  if (new Set(items.map(item => item.label.toLocaleLowerCase())).size !== items.length) ctx.addIssue({ code: "custom", message: "Priority level names must be unique." });
+  if (new Set(items.map(item => item.weight)).size !== items.length) ctx.addIssue({ code: "custom", message: "Each priority level needs a distinct weight." });
+});
+
+const intakeResponsesInput = z.record(z.string().min(1).max(64), z.union([z.string().max(2000), z.boolean()])).superRefine((responses, ctx) => {
+  if (Object.keys(responses).length > 12) ctx.addIssue({ code: "custom", message: "A service can ask for at most 12 information fields." });
+}).default({});
 
 const queueStageColorsInput = z.object(Object.fromEntries(QUEUE_STAGE_KEYS.map(stage => [stage, z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a six-digit hexadecimal color.")])) as Record<(typeof QUEUE_STAGE_KEYS)[number], z.ZodString>);
 
@@ -83,22 +99,26 @@ async function getQueueSnapshot(queueEntryId: string) {
   const business = await db.getBusinessById(entry.businessId);
   if (!business) throw new TRPCError({ code: "NOT_FOUND", message: "Business not found." });
   const service = entry.serviceId ? await db.getBusinessService(entry.businessId, entry.serviceId, true) : undefined;
-  const peopleAhead = await db.getQueueEntriesAhead(entry.businessId, entry.joinedAt, entry.id, entry.resourceId ?? undefined);
+  const peopleAhead = await db.getQueueEntriesAhead(entry.businessId, entry.joinedAt, entry.id, entry.resourceId ?? undefined, entry.priorityWeight);
   const historical = await db.getHistoricalAverageDuration(entry.businessId, entry.resourceId ?? undefined);
   const eligibleResources = await db.listAvailableResources(entry.businessId, entry.resourceId ?? undefined);
   const activeServiceCount = peopleAhead.filter(item => item.status === "called" || item.status === "in_service").length;
   const estimatedWait = deriveWaitEstimate({ peopleAhead: peopleAhead.length, activeServiceCount, availableResourceCount: eligibleResources.length, historicalAverageMinutes: historical.averageMinutes, configuredDurationMinutes: eligibleResources[0]?.configuredServiceDurationMinutes ?? business.defaultServiceDurationMinutes });
   if (entry.status === "waiting" || entry.status === "called") await db.updateQueueEntry(entry.id, { estimatedWaitMinutes: estimatedWait.minutes ?? undefined, estimationBasis: estimatedWait.basis });
   const position = entry.status === "waiting" ? peopleAhead.filter(item => item.status === "waiting" || item.status === "called").length + 1 : null;
-  return { queueEntryId: entry.id, businessId: entry.businessId, status: entry.status, position, peopleAhead: peopleAhead.length, estimatedWait, resourceId: entry.resourceId, service: service ? { id: service.id, name: service.name } : null, joinedAt: entry.joinedAt, updatedAt: entry.updatedAt };
+  return { queueEntryId: entry.id, businessId: entry.businessId, status: entry.status, position, peopleAhead: peopleAhead.length, estimatedWait, resourceId: entry.resourceId, priorityLabel: entry.priorityLabel, intakeResponses: entry.intakeResponses, service: service ? { id: service.id, name: service.name, intakeFields: service.intakeFields } : null, joinedAt: entry.joinedAt, updatedAt: entry.updatedAt };
 }
 
-async function publishWaitTimeUpdates(businessId: string) {
+async function publishWaitTimeUpdates(businessId: string, previousPositions?: Map<number, number | null>) {
   const entries = await db.listLiveQueue(businessId);
   await Promise.all(entries.map(async ({ entry }) => {
     const snapshot = await getQueueSnapshot(entry.id);
     emitMerchantEvent(event("wait-time:updated", businessId, { snapshot }));
     emitUserEvent(entry.customerId, event("wait-time:updated", businessId, { snapshot }));
+    const previousPosition = previousPositions?.get(entry.customerId);
+    if (previousPositions && previousPosition !== undefined && previousPosition !== snapshot.position && snapshot.status === "waiting") {
+      await publishNotification({ userId: entry.customerId, businessId, type: "queue_position_changed", title: "Queue position updated", message: `Your position changed from ${previousPosition === null ? "—" : `#${previousPosition}`} to #${snapshot.position}.`, metadata: { queueEntryId: entry.id, previousPosition, position: snapshot.position } });
+    }
   }));
 }
 
@@ -106,18 +126,6 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
-    login: publicProcedure.input(z.object({ email: z.string().email(), password: z.string().min(1) })).mutation(async ({ ctx, input }) => {
-      if (input.email !== "test@mail.com" || input.password !== "12341234") {
-        throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid demo credentials." });
-      }
-      const openId = "demo-test-mail-com";
-      await db.upsertUser({ openId, name: "QueueSync Demo Merchant", email: input.email, loginMethod: "demo", role: "merchant", lastSignedIn: new Date() });
-      const user = await db.getUserByOpenId(openId);
-      if (!user) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Unable to create the demo account." });
-      const sessionToken = await sdk.createSessionToken(openId, { name: user.name ?? "QueueSync Demo Merchant" });
-      ctx.res.cookie(COOKIE_NAME, sessionToken, { ...getSessionCookieOptions(ctx.req), maxAge: 365 * 24 * 60 * 60 * 1000 });
-      return user;
-    }),
     logout: publicProcedure.mutation(({ ctx }) => {
       ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 });
       return { success: true } as const;
@@ -250,11 +258,8 @@ export const appRouter = router({
         await getOwnedService(input.businessId, input.serviceId);
         if (!await db.isResourceAssignedToService(input.resourceId, input.serviceId)) throw new TRPCError({ code: "CONFLICT", message: "The selected resource cannot provide this service." });
       }
-      const slot = await db.getSlot(input.slotId);
-      if (!slot || slot.businessId !== input.businessId || slot.resourceId !== input.resourceId || slot.status !== "available" || slot.startsAt.getTime() !== input.startsAt.getTime() || slot.endsAt.getTime() !== input.endsAt.getTime()) throw new TRPCError({ code: "CONFLICT", message: "This booking slot is no longer available. Please choose another time." });
-      if (slot.serviceId && slot.serviceId !== input.serviceId) throw new TRPCError({ code: "CONFLICT", message: "Choose a booking slot published for the selected service." });
-      if (await db.hasBookingConflict(input)) throw new TRPCError({ code: "CONFLICT", message: "This time slot has just been booked. Please choose another available time." });
-      const booking = await db.createBooking({ ...input, customerId: ctx.user.id });
+      const booking = await db.createBookingIfAvailable({ ...input, customerId: ctx.user.id });
+      if (!booking) throw new TRPCError({ code: "CONFLICT", message: "This booking slot is no longer available. Please choose another time." });
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, bookingId: booking.id, eventType: "BOOKING_CREATED" });
       await publishNotification({ userId: ctx.user.id, businessId: input.businessId, type: "booking_confirmed", title: "Booking confirmed", message: `Your booking with ${business.name} is confirmed.`, metadata: { bookingId: booking.id } });
       await publishBusinessNotification({ businessId: input.businessId, type: "booking_received", title: "New booking received", message: "A customer created a confirmed booking.", metadata: { bookingId: booking.id } });
@@ -277,7 +282,40 @@ export const appRouter = router({
     }),
   }),
   queue: router({
-    join: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string().optional(), serviceId: z.string().optional(), bookingId: z.string().optional(), notes: z.string().max(800).optional() })).mutation(async ({ ctx, input }) => {
+    priorityOptions: protectedProcedure.input(z.object({ businessId: z.string() })).query(async ({ ctx, input }) => {
+      await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
+      return db.getBusinessQueuePriorities(input.businessId);
+    }),
+    configurePriorities: protectedProcedure.input(z.object({ businessId: z.string(), priorities: queuePrioritiesInput })).mutation(async ({ ctx, input }) => {
+      await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
+      await db.updateBusinessQueuePriorities(input.businessId, input.priorities);
+      await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, eventType: "QUEUE_PRIORITY_LEVELS_UPDATED", metadata: { priorities: input.priorities } });
+      emitMerchantEvent(event("resource:updated", input.businessId, { priorityOptions: input.priorities }));
+      return input.priorities;
+    }),
+    setPriority: protectedProcedure.input(z.object({ queueEntryId: z.string(), priorityId: z.string(), reason: z.string().trim().max(300).optional() })).mutation(async ({ ctx, input }) => {
+      const entry = await db.getQueueEntry(input.queueEntryId);
+      if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
+      await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
+      if (entry.status !== "waiting" && entry.status !== "called") throw new TRPCError({ code: "CONFLICT", message: "Priority can only be changed before service starts." });
+      const options = await db.getBusinessQueuePriorities(entry.businessId);
+      const selected = options.find(option => option.id === input.priorityId);
+      if (!selected) throw new TRPCError({ code: "BAD_REQUEST", message: "Select a priority level configured for this business." });
+      const liveEntries = await db.listLiveQueue(entry.businessId);
+      const previousPositions = new Map<number, number | null>();
+      await Promise.all(liveEntries.map(async item => previousPositions.set(item.entry.customerId, (await getQueueSnapshot(item.entry.id)).position)));
+      const oldPriority = { label: entry.priorityLabel, weight: entry.priorityWeight };
+      const queueEntry = await db.updateQueueEntry(entry.id, { priorityLabel: selected.label, priorityWeight: selected.weight, priorityChangedAt: new Date(), priorityChangedBy: ctx.user.id, priorityReason: input.reason || null });
+      if (!queueEntry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
+      await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, queueEntryId: entry.id, eventType: "QUEUE_PRIORITY_CHANGED", metadata: { oldPriority, newPriority: selected, reason: input.reason || null } });
+      await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: "queue_priority_changed", title: "Your queue priority changed", message: `Your entry is now marked ${selected.label}.`, metadata: { queueEntryId: entry.id, oldPriority, newPriority: selected, reason: input.reason || null } });
+      const snapshot = await getQueueSnapshot(entry.id);
+      emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      emitUserEvent(entry.customerId, event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      await publishWaitTimeUpdates(entry.businessId, previousPositions);
+      return { queueEntry, snapshot };
+    }),
+    join: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string().optional(), serviceId: z.string().optional(), bookingId: z.string().optional(), notes: z.string().max(800).optional(), intakeResponses: intakeResponsesInput })).mutation(async ({ ctx, input }) => {
       const business = await db.getBusinessById(input.businessId);
       if (!business || business.isActive !== "active") throw new TRPCError({ code: "NOT_FOUND", message: "Business is unavailable." });
       if (!await db.isBusinessOpenNow(input.businessId)) throw new TRPCError({ code: "CONFLICT", message: "This business is currently closed to new queue entries." });
@@ -288,15 +326,18 @@ export const appRouter = router({
       if (input.resourceId && booking && booking.resourceId !== input.resourceId) throw new TRPCError({ code: "CONFLICT", message: "The selected resource does not match this booking." });
       if (input.serviceId && booking?.serviceId && booking.serviceId !== input.serviceId) throw new TRPCError({ code: "CONFLICT", message: "The selected service does not match this booking." });
       if (resourceId) await getOwnedResource(input.businessId, resourceId);
+      let service;
       if (serviceId) {
-        await getOwnedService(input.businessId, serviceId);
+        service = await getOwnedService(input.businessId, serviceId);
         if (!resourceId || !await db.isResourceAssignedToService(resourceId, serviceId)) throw new TRPCError({ code: "CONFLICT", message: "Choose a resource that is configured for this service." });
       }
+      const intakeResponses = validateIntakeResponses(service?.intakeFields ?? [], input.intakeResponses);
       const existing = await db.getActiveCustomerQueue(input.businessId, ctx.user.id);
       if (existing) throw new TRPCError({ code: "CONFLICT", message: "You already have an active queue entry for this business." });
+      const normalPriority = (await db.getBusinessQueuePriorities(input.businessId)).find(option => option.weight === 0)!;
       let queueEntry;
       try {
-        queueEntry = await db.createQueueEntry({ businessId: input.businessId, resourceId, serviceId, bookingId: input.bookingId, notes: input.notes, customerId: ctx.user.id });
+        queueEntry = await db.createQueueEntry({ businessId: input.businessId, resourceId, serviceId, bookingId: input.bookingId, notes: input.notes, intakeResponses, customerId: ctx.user.id, priorityLabel: normalPriority.label, priorityWeight: normalPriority.weight });
       } catch (error) {
         if ((error as { code?: string }).code === "ER_DUP_ENTRY") throw new TRPCError({ code: "CONFLICT", message: "You already have an active queue entry for this business." });
         throw error;
@@ -331,6 +372,11 @@ export const appRouter = router({
         }
       }
       if (!canTransitionQueue(entry.status, destination)) throw new TRPCError({ code: "CONFLICT", message: `Cannot transition from ${entry.status} to ${destination}.` });
+      if (destination === "called") {
+        const liveQueue = await db.listLiveQueue(entry.businessId);
+        const nextEligible = liveQueue.find(item => item.entry.status === "waiting" && (!item.entry.resourceId || item.resource?.status === "available"));
+        if (nextEligible && nextEligible.entry.id !== entry.id) throw new TRPCError({ code: "CONFLICT", message: `Call the next eligible customer (${nextEligible.entry.priorityLabel}) first, or adjust priority with an audit reason.` });
+      }
       const transition = transitionEvent(entry.status, destination)!;
       const assignedResourceId = input.resourceId ?? entry.resourceId;
       if (destination === "in_service" && !assignedResourceId) throw new TRPCError({ code: "BAD_REQUEST", message: "A resource must be assigned before starting service." });
@@ -360,21 +406,6 @@ export const appRouter = router({
       const eventName: RealtimeEventName = destination === "called" ? "queue:called" : destination === "in_service" ? "queue:started" : destination === "completed" ? "queue:completed" : destination === "no_show" ? "queue:no-show" : "queue:cancelled";
       emitMerchantEvent(event(eventName, entry.businessId, { queueEntry, snapshot }));
       emitUserEvent(entry.customerId, event(eventName, entry.businessId, { queueEntry, snapshot }));
-      await publishWaitTimeUpdates(entry.businessId);
-      return { queueEntry, snapshot };
-    }),
-    setPriority: protectedProcedure.input(z.object({ queueEntryId: z.string(), priority: z.number().int().min(0).max(2), reason: z.string().max(240).optional() })).mutation(async ({ ctx, input }) => {
-      const entry = await db.getQueueEntry(input.queueEntryId);
-      if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: "Queue entry not found." });
-      await assertBusinessMember(ctx.user.id, ctx.user.role, entry.businessId);
-      if (!["waiting", "called"].includes(entry.status)) throw new TRPCError({ code: "CONFLICT", message: "Only active waiting or called entries can be reprioritized." });
-      const queueEntry = await db.updateQueueEntry(entry.id, { priority: input.priority });
-      if (!queueEntry) throw new TRPCError({ code: "CONFLICT", message: "The queue entry changed before priority could be updated." });
-      await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, bookingId: entry.bookingId ?? undefined, queueEntryId: entry.id, eventType: "PRIORITY_CHANGED", metadata: { from: entry.priority, to: input.priority, reason: input.reason } });
-      const snapshot = await getQueueSnapshot(entry.id);
-      await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: { queueEntryId: entry.id, priority: input.priority } });
-      emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
-      emitUserEvent(entry.customerId, event("queue:updated", entry.businessId, { queueEntry, snapshot }));
       await publishWaitTimeUpdates(entry.businessId);
       return { queueEntry, snapshot };
     }),

@@ -24,6 +24,7 @@ vi.mock("./db", () => ({
   createNotification: vi.fn(),
   getBusinessMemberUserIds: vi.fn(),
   listLiveQueue: vi.fn(),
+  getBusinessQueuePriorities: vi.fn().mockResolvedValue([{ id: "normal", label: "Normal", weight: 0 }, { id: "priority", label: "Priority", weight: 10 }, { id: "high-priority", label: "High priority", weight: 20 }]),
 }));
 
 import * as db from "./db";
@@ -92,18 +93,20 @@ describe("QueueSync core queue workflow", () => {
 
   it("persists and broadcasts a validated priority change", async () => {
     const merchantContext = { ...context, user: { ...context.user!, id: 2, role: "merchant" } } as TrpcContext;
-    vi.mocked(db.getQueueEntry).mockResolvedValue(queueEntry);
+    const prioritizedEntry = { ...queueEntry, priorityLabel: "High priority", priorityWeight: 20, intakeResponses: {}, priorityChangedAt: now, priorityChangedBy: 2, priorityReason: "Accessibility accommodation" };
+    vi.mocked(db.getQueueEntry).mockResolvedValue({ ...queueEntry, priorityLabel: "Normal", priorityWeight: 0, intakeResponses: {} } as never);
     vi.mocked(db.getMember).mockResolvedValue({ businessId: "business-1", userId: 2, role: "owner", createdAt: now, updatedAt: now } as never);
-    vi.mocked(db.updateQueueEntry).mockResolvedValue({ ...queueEntry, priority: 2 });
+    vi.mocked(db.updateQueueEntry).mockResolvedValue(prioritizedEntry as never);
     vi.mocked(db.getBusinessById).mockResolvedValue({ id: "business-1", ownerId: 2, name: "Real Business", slug: "real-business", category: "Photography Studio", description: null, address: null, area: null, phone: null, timezone: "Asia/Kolkata", defaultServiceDurationMinutes: 30, settings: null, isActive: "active", createdAt: now, updatedAt: now });
     vi.mocked(db.getQueueEntriesAhead).mockResolvedValue([]);
     vi.mocked(db.getHistoricalAverageDuration).mockResolvedValue({ averageMinutes: null, samples: 0 });
     vi.mocked(db.listAvailableResources).mockResolvedValue([]);
+    vi.mocked(db.listLiveQueue).mockResolvedValue([{ entry: { ...queueEntry, priorityLabel: "Normal", priorityWeight: 0, intakeResponses: {} }, customer: context.user!, resource: null }] as never);
     vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-priority", userId: 11, businessId: "business-1", type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: null, readAt: null, createdAt: now });
     const merchant = appRouter.createCaller(merchantContext);
 
-    await expect(merchant.queue.setPriority({ queueEntryId: "queue-1", priority: 2, reason: "Accessibility accommodation" })).resolves.toMatchObject({ queueEntry: { priority: 2 } });
-    expect(db.updateQueueEntry).toHaveBeenCalledWith("queue-1", { priority: 2 });
-    expect(db.createEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: "PRIORITY_CHANGED", metadata: expect.objectContaining({ from: 0, to: 2 }) }));
+    await expect(merchant.queue.setPriority({ queueEntryId: "queue-1", priorityId: "high-priority", reason: "Accessibility accommodation" })).resolves.toMatchObject({ queueEntry: { priorityLabel: "High priority", priorityWeight: 20 } });
+    expect(db.updateQueueEntry).toHaveBeenCalledWith("queue-1", expect.objectContaining({ priorityLabel: "High priority", priorityWeight: 20, priorityChangedBy: 2, priorityReason: "Accessibility accommodation" }));
+    expect(db.createEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: "QUEUE_PRIORITY_CHANGED", metadata: expect.objectContaining({ oldPriority: { label: "Normal", weight: 0 }, newPriority: { id: "high-priority", label: "High priority", weight: 20 }, reason: "Accessibility accommodation" }) }));
   });
 });

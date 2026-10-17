@@ -33,7 +33,7 @@ describe("QueueSync service-backed booking interface", () => {
     expect(businessDetails).toContain('join.error?.message.toLowerCase().includes("closed")');
     expect(businessDetails).toContain("queueClosed && nextOperatingWindow");
     expect(businessDetails).toContain("toMinutes(schedule.opensAt) > currentMinutes");
-    expect(businessDetails).toContain("export function getNextOperatingWindow(schedules");
+    expect(businessDetails).toMatch(/export function getNextOperatingWindow\s*\(\s*schedules/);
   });
 
   it("keeps the no-schedule state truthful", () => {

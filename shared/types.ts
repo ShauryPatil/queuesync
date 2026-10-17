@@ -10,6 +10,18 @@ export type ResourceStatus = (typeof RESOURCE_STATUSES)[number];
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 export type QueueStatus = (typeof QUEUE_STATUSES)[number];
 
+export const SERVICE_INTAKE_FIELD_TYPES = ["text", "email", "phone", "number", "textarea", "select", "checkbox"] as const;
+export type ServiceIntakeFieldType = (typeof SERVICE_INTAKE_FIELD_TYPES)[number];
+export type ServiceIntakeField = {
+  id: string;
+  label: string;
+  type: ServiceIntakeFieldType;
+  required: boolean;
+  options?: string[];
+};
+
+export type QueuePriorityOption = { id: string; label: string; weight: number };
+
 export type QueueTransition = {
   from: QueueStatus;
   to: QueueStatus;

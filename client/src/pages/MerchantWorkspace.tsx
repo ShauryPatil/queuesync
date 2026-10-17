@@ -1,11 +1,43 @@
 import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Activity, BarChart3, Bell, Building2, CalendarClock, Check, ChevronRight, CircleDot, Clock3, Gauge, LayoutDashboard, ListChecks, Loader2, Plus, Radio, Settings2, SlidersHorizontal, UsersRound, Wrench, type LucideIcon } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  Activity,
+  BarChart3,
+  Bell,
+  Building2,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  CircleDot,
+  Clock3,
+  Gauge,
+  LayoutDashboard,
+  ListChecks,
+  Loader2,
+  Plus,
+  Radio,
+  Settings2,
+  SlidersHorizontal,
+  UsersRound,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
-import { applyOptimisticQueueTransition, type QueueTransitionTarget } from "@/lib/queueOptimistic";
+import {
+  applyOptimisticQueueTransition,
+  type QueueTransitionTarget,
+} from "@/lib/queueOptimistic";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,67 +45,1760 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { useRealtime, type RealtimeStatus } from "@/hooks/useRealtime";
-import { MotionItem, MotionReveal, MotionStagger } from "@/components/MotionReveal";
+import {
+  MotionItem,
+  MotionReveal,
+  MotionStagger,
+} from "@/components/MotionReveal";
 import { DesktopOperationsRibbon } from "@/components/DesktopOperationsRibbon";
 import { QueueStageColorSettings } from "@/components/QueueStageColorSettings";
+import { QueuePrioritySettings } from "@/components/QueuePrioritySettings";
 import { resolveQueueStageColors } from "@shared/queueStageColors";
 
-type View = "overview" | "queue" | "resources" | "bookings" | "analytics" | "notifications" | "history" | "settings" | "admin";
+type View =
+  | "overview"
+  | "queue"
+  | "resources"
+  | "bookings"
+  | "analytics"
+  | "notifications"
+  | "history"
+  | "settings"
+  | "admin";
 const nav: { id: View; label: string; icon: LucideIcon }[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard }, { id: "queue", label: "Live queue", icon: Radio }, { id: "resources", label: "Resources & slots", icon: Wrench }, { id: "bookings", label: "Bookings", icon: CalendarClock }, { id: "analytics", label: "Analytics", icon: BarChart3 }, { id: "notifications", label: "Notifications", icon: Bell }, { id: "history", label: "Operational history", icon: ListChecks }, { id: "settings", label: "Business settings", icon: Settings2 }, { id: "admin", label: "Platform review", icon: SlidersHorizontal },
+  { id: "overview", label: "Overview", icon: LayoutDashboard },
+  { id: "queue", label: "Live queue", icon: Radio },
+  { id: "resources", label: "Resources & slots", icon: Wrench },
+  { id: "bookings", label: "Bookings", icon: CalendarClock },
+  { id: "analytics", label: "Analytics", icon: BarChart3 },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "history", label: "Operational history", icon: ListChecks },
+  { id: "settings", label: "Business settings", icon: Settings2 },
+  { id: "admin", label: "Platform review", icon: SlidersHorizontal },
 ];
 
 function MerchantWorkspaceContent() {
   const { user, loading, isAuthenticated, refresh } = useAuth();
-  const [view, setView] = useState<View>(() => { const requested = new URLSearchParams(window.location.search).get("view"); return nav.some(item => item.id === requested) ? requested as View : "overview"; });
-  const businesses = trpc.businesses.mine.useQuery(undefined, { enabled: isAuthenticated });
+  const [view, setView] = useState<View>(() => {
+    const requested = new URLSearchParams(window.location.search).get("view");
+    return nav.some(item => item.id === requested)
+      ? (requested as View)
+      : "overview";
+  });
+  const businesses = trpc.businesses.mine.useQuery(undefined, {
+    enabled: isAuthenticated,
+  });
   const [businessId, setBusinessId] = useState<string | null>(null);
-  const activeBusinessId = businessId ?? businesses.data?.[0]?.business.id ?? null;
+  const activeBusinessId =
+    businessId ?? businesses.data?.[0]?.business.id ?? null;
   const utils = trpc.useUtils();
-  const refreshLive = useCallback(() => { utils.queue.listLive.invalidate(); utils.bookings.merchantList.invalidate(); utils.resources.list.invalidate(); utils.analytics.get.invalidate(); utils.notifications.list.invalidate(); }, [utils]);
-  const realtimeStatus = useRealtime(activeBusinessId ?? undefined, refreshLive, true);
+  const refreshLive = useCallback(() => {
+    utils.queue.listLive.invalidate();
+    utils.bookings.merchantList.invalidate();
+    utils.resources.list.invalidate();
+    utils.analytics.get.invalidate();
+    utils.notifications.list.invalidate();
+  }, [utils]);
+  useRealtime(activeBusinessId ?? undefined, refreshLive, true);
   const reducedMotion = useReducedMotion();
-  const activeBusiness = businesses.data?.find(item => item.business.id === activeBusinessId)?.business ?? businesses.data?.[0]?.business;
-  const queueStageColors = useMemo(() => resolveQueueStageColors(activeBusiness?.settings), [activeBusiness?.settings]);
-  const queueStageStyle = { "--queue-waiting": queueStageColors.waiting, "--queue-called": queueStageColors.called, "--queue-in-service": queueStageColors.in_service } as CSSProperties;
+  const activeBusiness =
+    businesses.data?.find(item => item.business.id === activeBusinessId)
+      ?.business ?? businesses.data?.[0]?.business;
+  const queueStageColors = useMemo(
+    () => resolveQueueStageColors(activeBusiness?.settings),
+    [activeBusiness?.settings]
+  );
+  const queueStageStyle = {
+    "--queue-waiting": queueStageColors.waiting,
+    "--queue-called": queueStageColors.called,
+    "--queue-in-service": queueStageColors.in_service,
+  } as CSSProperties;
   if (loading || businesses.isLoading) return <WorkspaceLoading />;
-  if (!isAuthenticated) return <MerchantPreview />;
-  if (!activeBusinessId) return <Onboarding onComplete={() => { businesses.refetch(); refresh(); }} />;
-  const active = businesses.data?.find(item => item.business.id === activeBusinessId) ?? businesses.data?.[0];
-  const allowedNav = nav.filter(item => item.id !== "admin" || user?.role === "admin");
-  return <div className="queue-stage-color-scope min-h-screen overflow-x-clip bg-background" style={queueStageStyle}><div className="flex min-h-screen"><aside className="merchant-sidebar hidden w-[17.5rem] shrink-0 border-r bg-card/70 p-4 lg:flex lg:flex-col"><BrandLockup /><div className="mt-8"><p className="px-3 text-[10px] font-extrabold uppercase tracking-[.16em] text-muted-foreground">Operations console</p><nav className="mt-3 space-y-1">{allowedNav.map(item => <WorkspaceNavItem key={item.id} item={item} active={view === item.id} onClick={() => setView(item.id)} />)}</nav></div><div className="surface-card mt-auto rounded-[1.3rem] p-4"><p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">Active business</p><p className="mt-2 truncate text-sm font-bold">{active?.business.name}</p><select aria-label="Select active business" value={activeBusinessId} onChange={event => setBusinessId(event.target.value)} className="field-polish mt-3 w-full border bg-background px-3 py-2 text-xs font-bold">{businesses.data?.map(item => <option key={item.business.id} value={item.business.id}>{item.business.name}</option>)}</select><Button variant="ghost" size="sm" className="mt-3 w-full" onClick={() => window.location.assign("/")}>Customer view</Button></div></aside><main className="min-w-0 flex-1"><DesktopOperationsRibbon /><header className="merchant-topbar sticky top-0 z-40 border-b bg-background/78 px-4 py-3 backdrop-blur-xl lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0"><div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden"><div className="min-w-0"><BrandLockup /><p className="mt-1 truncate text-xs font-bold text-muted-foreground">{active?.business.name}</p></div><Button variant="outline" size="sm" onClick={() => window.location.assign("/")}>Exit</Button><div className="col-span-2 grid grid-cols-2 gap-2"><select aria-label="Select active business" value={activeBusinessId} onChange={event => setBusinessId(event.target.value)} className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold">{businesses.data?.map(item => <option key={item.business.id} value={item.business.id}>{item.business.name}</option>)}</select><select aria-label="Select merchant section" value={view} onChange={event => setView(event.target.value as View)} className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold">{allowedNav.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></div></div><div className="hidden lg:block"><p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">Merchant workspace</p><p className="mt-0.5 text-sm font-bold">{nav.find(item => item.id === view)?.label}</p></div><div className="hidden lg:flex lg:items-center lg:gap-3"><ConnectionPill status={realtimeStatus} /><span className="hidden text-sm font-bold xl:block">{user?.name ?? "Merchant"}</span><Button variant="outline" size="sm" onClick={() => window.location.assign("/")}>Exit</Button></div></header><div className="workspace-canvas mx-auto max-w-7xl p-4 sm:p-6 lg:p-8"><AnimatePresence mode="wait"><motion.div key={view} initial={reducedMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }} transition={reducedMotion ? { duration: 0 } : { duration: .26, ease: [0.23, 1, 0.32, 1] }}>{view === "overview" && <Overview businessId={activeBusinessId} onNavigate={setView} realtimeStatus={realtimeStatus} />}{view === "queue" && <LiveQueue businessId={activeBusinessId} />}{view === "resources" && <Resources businessId={activeBusinessId} />}{view === "bookings" && <MerchantBookings businessId={activeBusinessId} />}{view === "analytics" && <Analytics businessId={activeBusinessId} />}{view === "notifications" && <MerchantNotifications />}{view === "history" && <OperationalHistory businessId={activeBusinessId} />}{view === "settings" && <BusinessSettings business={active?.business} />}{view === "admin" && <AdminRecords />}{user?.role === "admin" && view === "overview" ? <AdminStrip /> : null}</motion.div></AnimatePresence></div></main></div></div>;
+  if (!isAuthenticated) return <MerchantGate />;
+  if (!activeBusinessId)
+    return (
+      <Onboarding
+        onComplete={() => {
+          businesses.refetch();
+          refresh();
+        }}
+      />
+    );
+  const active =
+    businesses.data?.find(item => item.business.id === activeBusinessId) ??
+    businesses.data?.[0];
+  const allowedNav = nav.filter(
+    item => item.id !== "admin" || user?.role === "admin"
+  );
+  return (
+    <div
+      className="queue-stage-color-scope min-h-screen overflow-x-clip bg-background"
+      style={queueStageStyle}
+    >
+      <div className="flex min-h-screen">
+        <aside className="hidden w-[17.5rem] shrink-0 border-r bg-card/70 p-4 lg:flex lg:flex-col">
+          <BrandLockup />
+          <div className="mt-8">
+            <p className="px-3 text-[10px] font-extrabold uppercase tracking-[.16em] text-muted-foreground">
+              Operations console
+            </p>
+            <nav className="mt-3 space-y-1">
+              {allowedNav.map(item => (
+                <WorkspaceNavItem
+                  key={item.id}
+                  item={item}
+                  active={view === item.id}
+                  onClick={() => setView(item.id)}
+                />
+              ))}
+            </nav>
+          </div>
+          <div className="surface-card mt-auto rounded-[1.3rem] p-4">
+            <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">
+              Active business
+            </p>
+            <p className="mt-2 truncate text-sm font-bold">
+              {active?.business.name}
+            </p>
+            <select
+              aria-label="Select active business"
+              value={activeBusinessId}
+              onChange={event => setBusinessId(event.target.value)}
+              className="field-polish mt-3 w-full border bg-background px-3 py-2 text-xs font-bold"
+            >
+              {businesses.data?.map(item => (
+                <option key={item.business.id} value={item.business.id}>
+                  {item.business.name}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-3 w-full"
+              onClick={() => window.location.assign("/")}
+            >
+              Customer view
+            </Button>
+          </div>
+        </aside>
+        <main className="min-w-0 flex-1">
+          <DesktopOperationsRibbon />
+          <header className="sticky top-0 z-40 border-b bg-background/78 px-4 py-3 backdrop-blur-xl lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden">
+              <div className="min-w-0">
+                <BrandLockup />
+                <p className="mt-1 truncate text-xs font-bold text-muted-foreground">
+                  {active?.business.name}
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => window.location.assign("/")}
+              >
+                Exit
+              </Button>
+              <div className="col-span-2 grid grid-cols-2 gap-2">
+                <select
+                  aria-label="Select active business"
+                  value={activeBusinessId}
+                  onChange={event => setBusinessId(event.target.value)}
+                  className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold"
+                >
+                  {businesses.data?.map(item => (
+                    <option key={item.business.id} value={item.business.id}>
+                      {item.business.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Select merchant section"
+                  value={view}
+                  onChange={event => setView(event.target.value as View)}
+                  className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold"
+                >
+                  {allowedNav.map(item => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="hidden lg:block">
+              <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">
+                Merchant workspace
+              </p>
+              <p className="mt-0.5 text-sm font-bold">
+                {nav.find(item => item.id === view)?.label}
+              </p>
+            </div>
+            <div className="hidden lg:flex lg:items-center lg:gap-3">
+              <ConnectionPill status="connected" />
+              <span className="hidden text-sm font-bold xl:block">
+                {user?.name ?? "Merchant"}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => window.location.assign("/")}
+              >
+                Exit
+              </Button>
+            </div>
+          </header>
+          <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={view}
+                initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                transition={
+                  reducedMotion
+                    ? { duration: 0 }
+                    : { duration: 0.26, ease: [0.23, 1, 0.32, 1] }
+                }
+              >
+                {view === "overview" && (
+                  <Overview
+                    businessId={activeBusinessId}
+                    onNavigate={setView}
+                  />
+                )}
+                {view === "queue" && (
+                  <LiveQueue businessId={activeBusinessId} />
+                )}
+                {view === "resources" && (
+                  <Resources businessId={activeBusinessId} />
+                )}
+                {view === "bookings" && (
+                  <MerchantBookings businessId={activeBusinessId} />
+                )}
+                {view === "analytics" && (
+                  <Analytics businessId={activeBusinessId} />
+                )}
+                {view === "notifications" && <MerchantNotifications />}
+                {view === "history" && (
+                  <OperationalHistory businessId={activeBusinessId} />
+                )}
+                {view === "settings" && (
+                  <BusinessSettings business={active?.business} />
+                )}
+                {view === "admin" && <AdminRecords />}
+                {user?.role === "admin" && view === "overview" ? (
+                  <AdminStrip />
+                ) : null}
+              </motion.div>
+            </AnimatePresence>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
 }
 
-export default function MerchantWorkspace() { return <div className="merchant-command-frame"><MerchantWorkspaceContent /></div>; }
+export default function MerchantWorkspace() {
+  return (
+    <div className="merchant-command-frame">
+      <MerchantWorkspaceContent />
+    </div>
+  );
+}
 
-function BrandLockup() { return <div className="flex items-center gap-2.5"><span className="relative grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><span className="absolute inset-1.5 rounded-lg border border-primary-foreground/25" /><Radio className="relative h-4 w-4" /></span><span className="display-font text-lg font-bold tracking-[-.035em]">Queue<span className="text-primary">Sync</span></span></div>; }
-function WorkspaceNavItem({ item, active, onClick }: { item: typeof nav[number]; active: boolean; onClick: () => void }) { const Icon = item.icon; return <button type="button" onClick={onClick} className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-all ${active ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:translate-x-0.5 hover:bg-secondary/60 hover:text-foreground"}`}><Icon className={`h-4 w-4 ${active ? "text-primary" : ""}`} />{item.label}{active ? <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-primary" /> : null}</button>; }
-function WorkspaceLoading() { return <div className="grid min-h-screen place-items-center mesh-bg"><div className="surface-card flex items-center gap-3 rounded-2xl px-5 py-4"><Loader2 className="h-4 w-4 animate-spin text-primary" /><span className="text-sm font-bold">Preparing your workspace</span></div></div>; }
-function MerchantGate() { return <div className="grid min-h-screen place-items-center mesh-bg p-5"><MotionReveal className="surface-card w-full max-w-lg rounded-[2rem] p-7 text-center sm:p-10"><span className="signal-orb mx-auto h-14 w-14"><Building2 className="h-6 w-6" /></span><p className="mt-7 text-xs font-extrabold uppercase tracking-[.16em] text-primary">Merchant workspace</p><h1 className="display-font mt-3 text-4xl font-bold tracking-[-.055em]">Run every service moment with clarity.</h1><p className="mt-4 leading-7 text-muted-foreground">Sign in to configure your business, manage live queues, and review evidence created by real operations.</p><Button className="mt-7 w-full" onClick={startLogin}>Sign in to merchant workspace <ChevronRight className="h-4 w-4" /></Button></MotionReveal></div>; }
-function MerchantPreview() { return <div className="queue-stage-color-scope min-h-screen overflow-x-clip bg-background"><div className="mx-auto max-w-6xl p-4 sm:p-8 lg:p-12"><div className="flex flex-wrap items-center justify-between gap-4"><BrandLockup /><Button onClick={startLogin}>Sign in to operate <ChevronRight className="h-4 w-4" /></Button></div><MotionReveal className="mt-12 max-w-3xl"><div className="section-kicker">Merchant workspace preview</div><h1 className="display-font mt-4 text-[clamp(2.6rem,7vw,5.5rem)] font-bold leading-[.94] tracking-[-.075em]">See the operating model before you connect your business.</h1><p className="mt-6 max-w-2xl text-base leading-8 text-muted-foreground">Explore the workspace structure without creating a demo account. Sign in only when you are ready to configure real business records and operate a live queue.</p><div className="mt-7 flex flex-wrap gap-3"><Button onClick={startLogin}>Sign in to continue <ChevronRight className="h-4 w-4" /></Button><Button variant="outline" onClick={() => window.location.assign("/")}>Back to customer view</Button></div></MotionReveal><div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{nav.filter(item => item.id !== "admin").slice(0, 8).map(item => { const Icon = item.icon; return <article key={item.id} className="surface-card rounded-[1.35rem] p-5"><Icon className="h-5 w-5 text-primary" /><p className="mt-5 font-bold">{item.label}</p><p className="mt-2 text-sm leading-6 text-muted-foreground">Sign in to view your real records here.</p></article>; })}</div><div className="mt-8 rounded-[1.4rem] border border-dashed bg-card/70 p-5 text-sm leading-6 text-muted-foreground">No operational data is shown in preview mode. Business, resource, booking, queue, notification, and analytics views populate only from authenticated user actions.</div></div></div>; }
-function Onboarding({ onComplete }: { onComplete: () => void }) { const [form, setForm] = useState({ name: "", slug: "", category: "", area: "", defaultServiceDurationMinutes: 30 }); const create = trpc.businesses.create.useMutation({ onSuccess: () => { toast.success("Business created. Configure resources to start operating."); onComplete(); }, onError: error => toast.error(error.message) }); return <div className="grid min-h-screen place-items-center overflow-x-clip mesh-bg p-4 sm:p-6"><form className="surface-card w-full max-w-3xl rounded-[2rem] p-6 sm:p-8 lg:p-10" onSubmit={event => { event.preventDefault(); create.mutate({ ...form, timezone: "Asia/Kolkata" }); }}><div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_14rem]"><div><div className="flex items-center gap-3"><span className="signal-orb h-11 w-11"><Building2 className="h-5 w-5" /></span><div><p className="text-sm font-bold text-primary">QueueSync</p><p className="text-xs font-semibold text-muted-foreground">Merchant onboarding</p></div></div><h1 className="display-font mt-6 max-w-xl text-[clamp(2.2rem,7vw,3.7rem)] font-bold leading-[.98] tracking-[-.065em]">Create your operating space.</h1><p className="mt-4 max-w-xl leading-7 text-muted-foreground">Start with your real business details. QueueSync never creates operational placeholder data.</p></div><div className="rounded-[1.3rem] border bg-secondary/60 p-4"><p className="text-xs font-extrabold uppercase tracking-[.14em] text-primary">Setup flow</p><div className="mt-4 space-y-3 text-sm font-semibold"><p className="flex gap-2"><span className="text-primary">01</span>Business profile</p><p className="flex gap-2"><span className="text-primary">02</span>Resources & schedule</p><p className="flex gap-2"><span className="text-primary">03</span>Real bookings & queues</p></div></div></div><div className="mt-8 grid gap-4 sm:grid-cols-2"><FormField label="Business name"><Input required className="field-polish h-11" value={form.name} onChange={event => setForm({ ...form, name: event.target.value, slug: event.target.value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "") })} placeholder="Your business name" /></FormField><FormField label="Category"><Input required className="field-polish h-11" value={form.category} onChange={event => setForm({ ...form, category: event.target.value })} placeholder="Salon, gaming café, clinic…" /></FormField><FormField label="Public URL slug"><Input required className="field-polish h-11" value={form.slug} onChange={event => setForm({ ...form, slug: event.target.value })} placeholder="your-business" /></FormField><FormField label="Area or location"><Input className="field-polish h-11" value={form.area} onChange={event => setForm({ ...form, area: event.target.value })} placeholder="e.g., Andheri West" /></FormField><FormField label="Default service duration (minutes)"><Input className="field-polish h-11" type="number" min="5" max="480" value={form.defaultServiceDurationMinutes} onChange={event => setForm({ ...form, defaultServiceDurationMinutes: Number(event.target.value) })} /></FormField></div><div className="mt-7 flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs leading-5 text-muted-foreground">You can add real resources, operating hours, and bookable slots after this first step.</p><Button className="w-full sm:w-auto" loading={create.isPending}>{create.isPending ? "Creating business…" : "Create business"}</Button></div></form></div>; }
+function BrandLockup() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="relative grid h-9 w-9 place-items-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
+        <span className="absolute inset-1.5 rounded-lg border border-primary-foreground/25" />
+        <Radio className="relative h-4 w-4" />
+      </span>
+      <span className="display-font text-lg font-bold tracking-[-.035em]">
+        Queue<span className="text-primary">Sync</span>
+      </span>
+    </div>
+  );
+}
+function WorkspaceNavItem({
+  item,
+  active,
+  onClick,
+}: {
+  item: (typeof nav)[number];
+  active: boolean;
+  onClick: () => void;
+}) {
+  const Icon = item.icon;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-all ${active ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:translate-x-0.5 hover:bg-secondary/60 hover:text-foreground"}`}
+    >
+      <Icon className={`h-4 w-4 ${active ? "text-primary" : ""}`} />
+      {item.label}
+      {active ? (
+        <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-primary" />
+      ) : null}
+    </button>
+  );
+}
+function WorkspaceLoading() {
+  return (
+    <div className="grid min-h-screen place-items-center mesh-bg">
+      <div className="surface-card flex items-center gap-3 rounded-2xl px-5 py-4">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        <span className="text-sm font-bold">Preparing your workspace</span>
+      </div>
+    </div>
+  );
+}
+function MerchantGate() {
+  return (
+    <div className="grid min-h-screen place-items-center mesh-bg p-5">
+      <MotionReveal className="surface-card w-full max-w-lg rounded-[2rem] p-7 text-center sm:p-10">
+        <span className="signal-orb mx-auto h-14 w-14">
+          <Building2 className="h-6 w-6" />
+        </span>
+        <p className="mt-7 text-xs font-extrabold uppercase tracking-[.16em] text-primary">
+          Merchant workspace
+        </p>
+        <h1 className="display-font mt-3 text-4xl font-bold tracking-[-.055em]">
+          Run every service moment with clarity.
+        </h1>
+        <p className="mt-4 leading-7 text-muted-foreground">
+          Sign in to configure your business, manage live queues, and review
+          evidence created by real operations.
+        </p>
+        <Button className="mt-7 w-full" onClick={startLogin}>
+          Sign in to merchant workspace <ChevronRight className="h-4 w-4" />
+        </Button>
+      </MotionReveal>
+    </div>
+  );
+}
+function Onboarding({ onComplete }: { onComplete: () => void }) {
+  const [form, setForm] = useState({
+    name: "",
+    slug: "",
+    category: "",
+    area: "",
+    defaultServiceDurationMinutes: 30,
+  });
+  const create = trpc.businesses.create.useMutation({
+    onSuccess: () => {
+      toast.success(
+        "Business created. Configure resources to start operating."
+      );
+      onComplete();
+    },
+    onError: error => toast.error(error.message),
+  });
+  return (
+    <div className="grid min-h-screen place-items-center overflow-x-clip mesh-bg p-4 sm:p-6">
+      <form
+        className="surface-card w-full max-w-3xl rounded-[2rem] p-6 sm:p-8 lg:p-10"
+        onSubmit={event => {
+          event.preventDefault();
+          create.mutate({ ...form, timezone: "Asia/Kolkata" });
+        }}
+      >
+        <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_14rem]">
+          <div>
+            <div className="flex items-center gap-3">
+              <span className="signal-orb h-11 w-11">
+                <Building2 className="h-5 w-5" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-primary">QueueSync</p>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Merchant onboarding
+                </p>
+              </div>
+            </div>
+            <h1 className="display-font mt-6 max-w-xl text-[clamp(2.2rem,7vw,3.7rem)] font-bold leading-[.98] tracking-[-.065em]">
+              Create your operating space.
+            </h1>
+            <p className="mt-4 max-w-xl leading-7 text-muted-foreground">
+              Start with your real business details. QueueSync never creates
+              operational placeholder data.
+            </p>
+          </div>
+          <div className="rounded-[1.3rem] border bg-secondary/60 p-4">
+            <p className="text-xs font-extrabold uppercase tracking-[.14em] text-primary">
+              Setup flow
+            </p>
+            <div className="mt-4 space-y-3 text-sm font-semibold">
+              <p className="flex gap-2">
+                <span className="text-primary">01</span>Business profile
+              </p>
+              <p className="flex gap-2">
+                <span className="text-primary">02</span>Resources & schedule
+              </p>
+              <p className="flex gap-2">
+                <span className="text-primary">03</span>Real bookings & queues
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <FormField label="Business name">
+            <Input
+              required
+              className="field-polish h-11"
+              value={form.name}
+              onChange={event =>
+                setForm({
+                  ...form,
+                  name: event.target.value,
+                  slug: event.target.value
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "-")
+                    .replace(/(^-|-$)/g, ""),
+                })
+              }
+              placeholder="Your business name"
+            />
+          </FormField>
+          <FormField label="Category">
+            <Input
+              required
+              className="field-polish h-11"
+              value={form.category}
+              onChange={event =>
+                setForm({ ...form, category: event.target.value })
+              }
+              placeholder="Salon, gaming café, clinic…"
+            />
+          </FormField>
+          <FormField label="Public URL slug">
+            <Input
+              required
+              className="field-polish h-11"
+              value={form.slug}
+              onChange={event => setForm({ ...form, slug: event.target.value })}
+              placeholder="your-business"
+            />
+          </FormField>
+          <FormField label="Area or location">
+            <Input
+              className="field-polish h-11"
+              value={form.area}
+              onChange={event => setForm({ ...form, area: event.target.value })}
+              placeholder="e.g., Andheri West"
+            />
+          </FormField>
+          <FormField label="Default service duration (minutes)">
+            <Input
+              className="field-polish h-11"
+              type="number"
+              min="5"
+              max="480"
+              value={form.defaultServiceDurationMinutes}
+              onChange={event =>
+                setForm({
+                  ...form,
+                  defaultServiceDurationMinutes: Number(event.target.value),
+                })
+              }
+            />
+          </FormField>
+        </div>
+        <div className="mt-7 flex flex-col gap-3 border-t pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-5 text-muted-foreground">
+            You can add real resources, operating hours, and bookable slots
+            after this first step.
+          </p>
+          <Button className="w-full sm:w-auto" loading={create.isPending}>
+            {create.isPending ? "Creating business…" : "Create business"}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
 
-function WorkspaceTitle({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: React.ReactNode }) { return <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between"><div><div className="section-kicker">{eyebrow}</div><h1 className="display-font mt-3 text-[clamp(2rem,4vw,3.2rem)] font-bold leading-[1.02] tracking-[-.055em]">{title}</h1>{detail ? <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{detail}</p> : null}</div>{action}</div>; }
+function WorkspaceTitle({
+  eyebrow,
+  title,
+  detail,
+  action,
+}: {
+  eyebrow: string;
+  title: string;
+  detail?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div>
+        <div className="section-kicker">{eyebrow}</div>
+        <h1 className="display-font mt-3 text-[clamp(2rem,4vw,3.2rem)] font-bold leading-[1.02] tracking-[-.055em]">
+          {title}
+        </h1>
+        {detail ? (
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+            {detail}
+          </p>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}
 
-function Overview({ businessId, onNavigate, realtimeStatus }: { businessId: string; onNavigate: (view: View) => void; realtimeStatus: RealtimeStatus }) { const [range, setRange] = useState<"today" | "week" | "month">("week"); const bounds = useMemo(() => { const to = new Date(); const from = new Date(); from.setHours(0, 0, 0, 0); if (range === "week") from.setDate(from.getDate() - 6); if (range === "month") from.setDate(from.getDate() - 29); return { from, to }; }, [range]); const analytics = trpc.analytics.get.useQuery({ businessId, ...bounds }); const metrics = analytics.data ? [{ label: "Bookings", value: analytics.data.totalBookings, detail: "Within selected period", icon: CalendarClock, tone: "text-blue-600 dark:text-blue-300" }, { label: "Live queue", value: analytics.data.currentQueueLength, detail: "Active entries now", icon: Radio, tone: "text-emerald-600 dark:text-emerald-300" }, { label: "Avg. wait", value: analytics.data.averageWaitMinutes === null ? "No data" : `${analytics.data.averageWaitMinutes}m`, detail: "Called queue entries", icon: Clock3, tone: "text-amber-600 dark:text-amber-300" }, { label: "Utilization", value: analytics.data.resourceUtilizationPercent === null ? "No data" : `${analytics.data.resourceUtilizationPercent}%`, detail: "Completed sessions", icon: Gauge, tone: "text-primary" }] : []; return <section><WorkspaceTitle eyebrow="Operations overview" title="A clear picture of your day." detail="This workspace keeps live service activity, capacity, and record-derived metrics together." action={<div className="flex flex-wrap items-center gap-2"><ConnectionPill status={realtimeStatus} />{(["today", "week", "month"] as const).map(option => <Button key={option} size="sm" variant={range === option ? "default" : "outline"} onClick={() => setRange(option)}>{option === "week" ? "Last 7 days" : option === "month" ? "Last 30 days" : "Today"}</Button>)}</div>} /><MotionStagger className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{analytics.isLoading ? Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-40 animate-pulse rounded-[1.35rem] bg-muted" />) : metrics.map(metric => <MotionItem key={metric.label}><MetricCard {...metric} /></MotionItem>)}</MotionStagger><div className="mt-7 grid gap-5 xl:grid-cols-[1.25fr_.75fr]"><div className="surface-card rounded-[1.55rem] p-5 sm:p-6"><div className="flex items-start justify-between gap-3"><div><p className="font-bold">Booking activity</p><p className="mt-1 text-sm text-muted-foreground">Only persisted booking records are displayed.</p></div><BarChart3 className="h-5 w-5 text-[var(--signal-blue)]" /></div><div className="mt-6 h-64">{analytics.data?.bookingsByDay.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={analytics.data.bookingsByDay}><CartesianGrid vertical={false} strokeDasharray="4 4" stroke="var(--border)" /><XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 11 }} /><Tooltip /><Bar dataKey="volume" fill="var(--signal-blue)" radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer> : <ChartEmpty icon={BarChart3} text="No booking data for this period." />}</div></div><div className="surface-card rounded-[1.55rem] p-5 sm:p-6"><span className="signal-orb h-11 w-11"><Activity className="h-4 w-4" /></span><p className="mt-6 font-bold">Start operating with intent.</p><p className="mt-2 text-sm leading-6 text-muted-foreground">Set up real resources and available slots before inviting customers to book or join your live queue.</p><div className="mt-6 grid gap-2"><Button className="justify-between" onClick={() => onNavigate("resources")}>Configure resources <ChevronRight className="h-4 w-4" /></Button><Button variant="outline" className="justify-between" onClick={() => onNavigate("queue")}>Open live queue <ChevronRight className="h-4 w-4" /></Button></div></div></div></section>; }
-function MetricCard({ label, value, detail, icon: Icon, tone }: { label: string; value: number | string; detail: string; icon: LucideIcon; tone: string }) { return <article className="merchant-metric-command metric-command-card rounded-[1.35rem] p-5"><Icon className={`h-4 w-4 ${tone}`} /><p className="mt-7 text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">{label}</p><p className="metric-value mt-1 text-4xl font-bold">{value}</p><p className="mt-2 text-xs text-muted-foreground">{detail}</p></article>; }
-function ConnectionPill({ status }: { status: RealtimeStatus }) { const copy = status === "connected" ? "Live connected" : status === "connecting" ? "Connecting" : status === "disconnected" ? "Reconnecting" : "Live idle"; return <span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2 text-xs font-bold text-muted-foreground"><i className={`status-dot ${status === "connected" ? "status-dot-pulse" : ""}`} />{copy}</span>; }
-function ChartEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) { return <div className="merchant-empty-state empty-illustration grid h-full place-items-center rounded-xl border border-dashed bg-secondary/25 text-center"><div><Icon className="mx-auto h-5 w-5 text-primary" /><p className="mt-3 text-sm font-semibold">{text}</p><p className="mt-1 text-xs text-muted-foreground">The visual will appear after real operations create records.</p></div></div>; }
+function Overview({
+  businessId,
+  onNavigate,
+}: {
+  businessId: string;
+  onNavigate: (view: View) => void;
+}) {
+  const [range, setRange] = useState<"today" | "week" | "month">("week");
+  const silentRefresh = useCallback(() => {}, []);
+  const realtimeStatus = useRealtime(businessId, silentRefresh, true);
+  const bounds = useMemo(() => {
+    const to = new Date();
+    const from = new Date();
+    from.setHours(0, 0, 0, 0);
+    if (range === "week") from.setDate(from.getDate() - 6);
+    if (range === "month") from.setDate(from.getDate() - 29);
+    return { from, to };
+  }, [range]);
+  const analytics = trpc.analytics.get.useQuery({ businessId, ...bounds });
+  const metrics = analytics.data
+    ? [
+        {
+          label: "Bookings",
+          value: analytics.data.totalBookings,
+          detail: "Within selected period",
+          icon: CalendarClock,
+          tone: "text-blue-600 dark:text-blue-300",
+        },
+        {
+          label: "Live queue",
+          value: analytics.data.currentQueueLength,
+          detail: "Active entries now",
+          icon: Radio,
+          tone: "text-emerald-600 dark:text-emerald-300",
+        },
+        {
+          label: "Avg. wait",
+          value:
+            analytics.data.averageWaitMinutes === null
+              ? "No data"
+              : `${analytics.data.averageWaitMinutes}m`,
+          detail: "Called queue entries",
+          icon: Clock3,
+          tone: "text-amber-600 dark:text-amber-300",
+        },
+        {
+          label: "Utilization",
+          value:
+            analytics.data.resourceUtilizationPercent === null
+              ? "No data"
+              : `${analytics.data.resourceUtilizationPercent}%`,
+          detail: "Completed sessions",
+          icon: Gauge,
+          tone: "text-primary",
+        },
+      ]
+    : [];
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Operations overview"
+        title="A clear picture of your day."
+        detail="This workspace keeps live service activity, capacity, and record-derived metrics together."
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <ConnectionPill status={realtimeStatus} />
+            {(["today", "week", "month"] as const).map(option => (
+              <Button
+                key={option}
+                size="sm"
+                variant={range === option ? "default" : "outline"}
+                onClick={() => setRange(option)}
+              >
+                {option === "week"
+                  ? "Last 7 days"
+                  : option === "month"
+                    ? "Last 30 days"
+                    : "Today"}
+              </Button>
+            ))}
+          </div>
+        }
+      />
+      <MotionStagger className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {analytics.isLoading
+          ? Array.from({ length: 4 }).map((_, index) => (
+              <div
+                key={index}
+                className="h-40 animate-pulse rounded-[1.35rem] bg-muted"
+              />
+            ))
+          : metrics.map(metric => (
+              <MotionItem key={metric.label}>
+                <MetricCard {...metric} />
+              </MotionItem>
+            ))}
+      </MotionStagger>
+      <div className="mt-7 grid gap-5 xl:grid-cols-[1.25fr_.75fr]">
+        <div className="surface-card rounded-[1.55rem] p-5 sm:p-6">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-bold">Booking activity</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Only persisted booking records are displayed.
+              </p>
+            </div>
+            <BarChart3 className="h-5 w-5 text-[var(--signal-blue)]" />
+          </div>
+          <div className="mt-6 h-64">
+            {analytics.data?.bookingsByDay.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={analytics.data.bookingsByDay}>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="4 4"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="day"
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tickLine={false}
+                    axisLine={false}
+                    tick={{ fontSize: 11 }}
+                  />
+                  <Tooltip />
+                  <Bar
+                    dataKey="volume"
+                    fill="var(--signal-blue)"
+                    radius={[8, 8, 0, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <ChartEmpty
+                icon={BarChart3}
+                text="No booking data for this period."
+              />
+            )}
+          </div>
+        </div>
+        <div className="surface-card rounded-[1.55rem] p-5 sm:p-6">
+          <span className="signal-orb h-11 w-11">
+            <Activity className="h-4 w-4" />
+          </span>
+          <p className="mt-6 font-bold">Start operating with intent.</p>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Set up real resources and available slots before inviting customers
+            to book or join your live queue.
+          </p>
+          <div className="mt-6 grid gap-2">
+            <Button
+              className="justify-between"
+              onClick={() => onNavigate("resources")}
+            >
+              Configure resources <ChevronRight className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="outline"
+              className="justify-between"
+              onClick={() => onNavigate("queue")}
+            >
+              Open live queue <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+function MetricCard({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  tone,
+}: {
+  label: string;
+  value: number | string;
+  detail: string;
+  icon: LucideIcon;
+  tone: string;
+}) {
+  return (
+    <article className="merchant-metric-command metric-command-card rounded-[1.35rem] p-5">
+      <Icon className={`h-4 w-4 ${tone}`} />
+      <p className="mt-7 text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">
+        {label}
+      </p>
+      <p className="metric-value mt-1 text-4xl font-bold">{value}</p>
+      <p className="mt-2 text-xs text-muted-foreground">{detail}</p>
+    </article>
+  );
+}
+function ConnectionPill({ status }: { status: RealtimeStatus }) {
+  const copy =
+    status === "connected"
+      ? "Live connected"
+      : status === "connecting"
+        ? "Connecting"
+        : status === "disconnected"
+          ? "Reconnecting"
+          : "Live idle";
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2 text-xs font-bold text-muted-foreground">
+      <i
+        className={`status-dot ${status === "connected" ? "status-dot-pulse" : ""}`}
+      />
+      {copy}
+    </span>
+  );
+}
+function ChartEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
+  return (
+    <div className="merchant-empty-state empty-illustration grid h-full place-items-center rounded-xl border border-dashed bg-secondary/25 text-center">
+      <div>
+        <Icon className="mx-auto h-5 w-5 text-primary" />
+        <p className="mt-3 text-sm font-semibold">{text}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          The visual will appear after real operations create records.
+        </p>
+      </div>
+    </div>
+  );
+}
 
-function LiveQueue({ businessId }: { businessId: string }) { const queue = trpc.queue.listLive.useQuery({ businessId }); const resources = trpc.resources.list.useQuery({ businessId }); const utils = trpc.useUtils(); const [pendingTransition, setPendingTransition] = useState<{ queueEntryId: string; to: QueueTransitionTarget } | null>(null); const reducedMotion = useReducedMotion(); const transition = trpc.queue.transition.useMutation({ onMutate: async variables => { await utils.queue.listLive.cancel({ businessId }); const previousLiveQueue = utils.queue.listLive.getData({ businessId }); const assignedResource = variables.resourceId ? resources.data?.find(resource => resource.id === variables.resourceId) : undefined; utils.queue.listLive.setData({ businessId }, current => applyOptimisticQueueTransition(current, { ...variables, resource: assignedResource ? { id: assignedResource.id, name: assignedResource.name } : undefined })); setPendingTransition({ queueEntryId: variables.queueEntryId, to: variables.to }); return { previousLiveQueue }; }, onSuccess: () => { toast.success("Queue updated."); void window.QueueSyncDesktop?.notify("Queue updated", "The live queue state has been updated in QueueSync Merchant."); }, onError: (error, _variables, context) => { if (context) utils.queue.listLive.setData({ businessId }, context.previousLiveQueue); toast.error(error.message); }, onSettled: (_data, _error, variables) => { setPendingTransition(current => current?.queueEntryId === variables.queueEntryId ? null : current); void Promise.all([utils.queue.listLive.invalidate({ businessId }), utils.resources.list.invalidate({ businessId }), utils.analytics.get.invalidate()]); } }); const setPriority = trpc.queue.setPriority.useMutation({ onSuccess: () => { toast.success("Queue priority updated."); void Promise.all([utils.queue.listLive.invalidate({ businessId }), utils.analytics.get.invalidate()]); }, onError: error => toast.error(error.message) }); const nextAction = (entry: NonNullable<typeof queue.data>[number]) => entry.entry.status === "waiting" ? { label: "Call", to: "called" as const } : entry.entry.status === "called" ? { label: "Start", to: "in_service" as const } : entry.entry.status === "in_service" ? { label: "Complete", to: "completed" as const } : null; const pendingLabel = pendingTransition?.to === "called" ? "Calling customer…" : pendingTransition?.to === "in_service" ? "Starting service…" : pendingTransition?.to === "completed" ? "Completing service…" : "Marking no-show…"; const statusStyle = (status: string) => status === "in_service" ? "bg-primary text-primary-foreground" : status === "called" ? "bg-blue-500/10 text-blue-700 dark:text-blue-300" : "bg-amber-500/10 text-amber-700 dark:text-amber-300"; return <section><WorkspaceTitle eyebrow="Live operations" title="Keep the next service moving." detail="Each action updates this local view immediately, then reconciles against the verified queue record." action={<ConnectionPill status="connected" />} /><AnimatePresence initial={false}>{pendingTransition ? <motion.div initial={reducedMotion ? false : { opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} role="status" className="mt-6 rounded-[1.2rem] border border-primary/25 bg-primary/7 p-4"><div className="flex items-center gap-3"><span className="signal-orb h-10 w-10"><CircleDot className="h-4 w-4" /></span><div><p className="text-sm font-bold">{pendingLabel.replace("…", "")}</p><p className="mt-0.5 text-xs text-muted-foreground">The queue view has moved ahead while QueueSync confirms the update.</p></div><Loader2 className="ml-auto h-4 w-4 animate-spin text-primary" /></div></motion.div> : null}</AnimatePresence><div className="mt-7 grid gap-4">{queue.isLoading ? Array.from({ length: 2 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-[1.35rem] bg-muted" />) : queue.data?.length ? <AnimatePresence initial={false} mode="popLayout">{queue.data.map((item, index) => { const action = nextAction(item); const defaultResourceId = item.entry.resourceId ?? resources.data?.find(resource => resource.status === "available")?.id; const isEntryPending = pendingTransition?.queueEntryId === item.entry.id; return <motion.article layout="position" key={item.entry.id} initial={reducedMotion ? false : { opacity: 0, y: 14, scale: .99 }} animate={{ opacity: isEntryPending ? .78 : 1, y: 0, scale: 1 }} exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: 24, scale: .97 }} transition={reducedMotion ? { duration: 0 } : { type: "spring", stiffness: 390, damping: 30 }} className={`merchant-live-queue-row surface-card relative overflow-hidden rounded-[1.4rem] p-5 ${isEntryPending ? "border-primary/40" : ""}`}><span className="absolute inset-y-0 left-0 w-1 bg-primary" /><div className="flex flex-col gap-4 pl-2 sm:flex-row sm:items-center sm:justify-between"><div className="flex min-w-0 items-center gap-4"><span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${statusStyle(item.entry.status)}`}><UsersRound className="h-4 w-4" /></span><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-bold">{item.customer.name || "Customer"}</p><span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.1em] ${statusStyle(item.entry.status)}`}>{item.entry.status.replace("_", " ")}</span><span className="text-xs font-bold text-muted-foreground">#{index + 1}</span>{item.entry.priority > 0 ? <span className="rounded-full bg-primary/10 px-2 py-1 text-[10px] font-extrabold uppercase tracking-[.08em] text-primary">{item.entry.priority === 2 ? "High priority" : "Priority"}</span> : null}</div><p className="mt-1.5 text-sm text-muted-foreground">Joined {new Date(item.entry.joinedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{item.resource ? ` · ${item.resource.name}` : " · Resource assignment pending"}</p></div></div><div className="flex flex-wrap gap-2">{action ? <Button size="sm" loading={isEntryPending} disabled={Boolean(pendingTransition) || (action.to === "in_service" && !defaultResourceId)} onClick={() => transition.mutate({ queueEntryId: item.entry.id, to: action.to, resourceId: action.to === "in_service" ? defaultResourceId : undefined })}>{isEntryPending ? pendingLabel : action.label}</Button> : null}{["waiting", "called"].includes(item.entry.status) ? <><Button size="sm" variant="outline" disabled={setPriority.isPending} onClick={() => setPriority.mutate({ queueEntryId: item.entry.id, priority: item.entry.priority >= 2 ? 0 : item.entry.priority + 1, reason: "Merchant queue operation" })}>{item.entry.priority >= 2 ? "Normal priority" : item.entry.priority === 1 ? "Set high" : "Set priority"}</Button><Button size="sm" variant="outline" loading={isEntryPending} disabled={Boolean(pendingTransition)} onClick={() => transition.mutate({ queueEntryId: item.entry.id, to: "no_show" })}>{isEntryPending ? pendingLabel : "No-show"}</Button></> : null}</div></div></motion.article>; })}</AnimatePresence> : <div className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center"><span className="signal-orb mx-auto h-14 w-14"><Radio className="h-5 w-5" /></span><p className="mt-5 text-lg font-bold">No customers are currently in the live queue.</p><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">New entries will animate here from the real customer flow as soon as they join.</p><Button variant="outline" className="mt-6" onClick={() => window.location.assign("/")}>Open customer view</Button></div>}</div></section>; }
+function LiveQueue({ businessId }: { businessId: string }) {
+  const queue = trpc.queue.listLive.useQuery({ businessId });
+  const resources = trpc.resources.list.useQuery({ businessId });
+  const priorityOptions = trpc.queue.priorityOptions.useQuery({ businessId });
+  const utils = trpc.useUtils();
+  const [priorityReasons, setPriorityReasons] = useState<Record<string, string>>({});
+  const [pendingTransition, setPendingTransition] = useState<{
+    queueEntryId: string;
+    to: QueueTransitionTarget;
+  } | null>(null);
+  const reducedMotion = useReducedMotion();
+  const transition = trpc.queue.transition.useMutation({
+    onMutate: async variables => {
+      await utils.queue.listLive.cancel({ businessId });
+      const previousLiveQueue = utils.queue.listLive.getData({ businessId });
+      const assignedResource = variables.resourceId
+        ? resources.data?.find(resource => resource.id === variables.resourceId)
+        : undefined;
+      utils.queue.listLive.setData({ businessId }, current =>
+        applyOptimisticQueueTransition(current, {
+          ...variables,
+          resource: assignedResource
+            ? { id: assignedResource.id, name: assignedResource.name }
+            : undefined,
+        })
+      );
+      setPendingTransition({
+        queueEntryId: variables.queueEntryId,
+        to: variables.to,
+      });
+      return { previousLiveQueue };
+    },
+    onSuccess: () => {
+      toast.success("Queue updated.");
+      void window.QueueSyncDesktop?.notify(
+        "Queue updated",
+        "The live queue state has been updated in QueueSync Merchant."
+      );
+    },
+    onError: (error, _variables, context) => {
+      if (context)
+        utils.queue.listLive.setData({ businessId }, context.previousLiveQueue);
+      toast.error(error.message);
+    },
+    onSettled: (_data, _error, variables) => {
+      setPendingTransition(current =>
+        current?.queueEntryId === variables.queueEntryId ? null : current
+      );
+      void Promise.all([
+        utils.queue.listLive.invalidate({ businessId }),
+        utils.resources.list.invalidate({ businessId }),
+        utils.analytics.get.invalidate(),
+      ]);
+    },
+  });
+  const setPriority = trpc.queue.setPriority.useMutation({
+    onSuccess: () => { toast.success("Queue priority updated and customers were notified of position changes."); void utils.queue.listLive.invalidate({ businessId }); },
+    onError: error => toast.error(error.message),
+    onSettled: () => { void utils.queue.listLive.invalidate({ businessId }); },
+  });
+  const nextAction = (entry: NonNullable<typeof queue.data>[number]) =>
+    entry.entry.status === "waiting"
+      ? { label: "Call", to: "called" as const }
+      : entry.entry.status === "called"
+        ? { label: "Start", to: "in_service" as const }
+        : entry.entry.status === "in_service"
+          ? { label: "Complete", to: "completed" as const }
+          : null;
+  const pendingLabel =
+    pendingTransition?.to === "called"
+      ? "Calling customer…"
+      : pendingTransition?.to === "in_service"
+        ? "Starting service…"
+        : pendingTransition?.to === "completed"
+          ? "Completing service…"
+          : "Marking no-show…";
+  const statusStyle = (status: string) =>
+    status === "in_service"
+      ? "bg-primary text-primary-foreground"
+      : status === "called"
+        ? "bg-blue-500/10 text-blue-700 dark:text-blue-300"
+        : "bg-amber-500/10 text-amber-700 dark:text-amber-300";
+  const nextEligibleId = queue.data?.find(
+    item => item.entry.status === "waiting" && (!item.entry.resourceId || item.resource?.status === "available")
+  )?.entry.id;
+  const nextEligiblePosition = nextEligibleId && queue.data
+    ? queue.data.findIndex(item => item.entry.id === nextEligibleId) + 1
+    : null;
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Live operations"
+        title="Keep the next service moving."
+        detail="Each action updates this local view immediately, then reconciles against the verified queue record."
+        action={<ConnectionPill status="connected" />}
+      />
+      <AnimatePresence initial={false}>
+        {pendingTransition ? (
+          <motion.div
+            initial={reducedMotion ? false : { opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            role="status"
+            className="mt-6 rounded-[1.2rem] border border-primary/25 bg-primary/7 p-4"
+          >
+            <div className="flex items-center gap-3">
+              <span className="signal-orb h-10 w-10">
+                <CircleDot className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-sm font-bold">
+                  {pendingLabel.replace("…", "")}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  The queue view has moved ahead while QueueSync confirms the
+                  update.
+                </p>
+              </div>
+              <Loader2 className="ml-auto h-4 w-4 animate-spin text-primary" />
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+      <div className="mt-6"><QueuePrioritySettings businessId={businessId} /></div>
+      <div className="mt-7 grid gap-4">
+        {queue.isLoading ? (
+          Array.from({ length: 2 }).map((_, index) => (
+            <div
+              key={index}
+              className="h-28 animate-pulse rounded-[1.35rem] bg-muted"
+            />
+          ))
+        ) : queue.data?.length ? (
+          <AnimatePresence initial={false} mode="popLayout">
+            {queue.data.map((item, index) => {
+              const action = nextAction(item);
+              const defaultResourceId =
+                item.entry.resourceId ??
+                resources.data?.find(
+                  resource => resource.status === "available"
+                )?.id;
+              const isEntryPending =
+                pendingTransition?.queueEntryId === item.entry.id;
+                  const isNextEligible = item.entry.id === nextEligibleId;
+              return (
+                <motion.article
+                  layout="position"
+                  key={item.entry.id}
+                  initial={
+                    reducedMotion ? false : { opacity: 0, y: 14, scale: 0.99 }
+                  }
+                  animate={{
+                    opacity: isEntryPending ? 0.78 : 1,
+                    y: 0,
+                    scale: 1,
+                  }}
+                  exit={
+                    reducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: 24, scale: 0.97 }
+                  }
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 390, damping: 30 }
+                  }
+                  className={`merchant-live-queue-row surface-card relative overflow-hidden rounded-[1.4rem] p-5 ${isEntryPending ? "border-primary/40" : ""}`}
+                >
+                  <span className="absolute inset-y-0 left-0 w-1 bg-primary" />
+                  <div className="flex flex-col gap-4 pl-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-4">
+                      <span
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${statusStyle(item.entry.status)}`}
+                      >
+                        <UsersRound className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold">
+                            {item.customer.name || "Customer"}
+                          </p>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.1em] ${statusStyle(item.entry.status)}`}
+                          >
+                            {item.entry.status.replace("_", " ")}
+                          </span>
+                          <span className="text-xs font-bold text-muted-foreground">
+                            #{index + 1}
+                          </span>
+                          <span className="rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.08em] text-primary">
+                            {item.entry.priorityLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-sm text-muted-foreground">
+                          Joined{" "}
+                          {new Date(item.entry.joinedAt).toLocaleTimeString(
+                            [],
+                            { hour: "2-digit", minute: "2-digit" }
+                          )}
+                          {item.resource
+                            ? ` · ${item.resource.name}`
+                            : " · Resource assignment pending"}
+                        </p>
+                        {item.service?.intakeFields?.length ? <dl className="mt-3 grid gap-1.5 text-xs sm:grid-cols-2">{item.service.intakeFields.filter(field => item.entry.intakeResponses?.[field.id] !== undefined && item.entry.intakeResponses?.[field.id] !== "").map(field => <div key={field.id} className="rounded-lg border bg-background/55 px-2.5 py-2"><dt className="font-bold text-muted-foreground">{field.label}</dt><dd className="mt-0.5 break-words text-foreground">{String(item.entry.intakeResponses[field.id])}</dd></div>)}</dl> : null}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {["waiting", "called"].includes(item.entry.status) ? <div className="flex flex-col gap-1.5"><select aria-label={`Priority for ${item.customer.name || "customer"}`} className="field-polish min-h-9 rounded-md border bg-background px-2.5 text-xs font-bold" value={priorityOptions.data?.find(option => option.label === item.entry.priorityLabel)?.id ?? ""} disabled={setPriority.isPending} onChange={event => { const priorityId = event.target.value; if (priorityId) setPriority.mutate({ queueEntryId: item.entry.id, priorityId, reason: priorityReasons[item.entry.id] }); }}><option value="" disabled>{item.entry.priorityLabel}</option>{priorityOptions.data?.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}</select><Input aria-label={`Priority reason for ${item.customer.name || "customer"}`} className="h-8 w-36 text-xs" maxLength={300} placeholder="Reason (optional)" value={priorityReasons[item.entry.id] ?? ""} onChange={event => setPriorityReasons(current => ({ ...current, [item.entry.id]: event.target.value }))} /></div> : null}
+                      {action ? (
+                        <Button
+                          size="sm"
+                          loading={isEntryPending}
+                          disabled={
+                            Boolean(pendingTransition) ||
+                            (action.to === "in_service" && !defaultResourceId) ||
+                            (action.to === "called" && !isNextEligible)
+                          }
+                          onClick={() =>
+                            transition.mutate({
+                              queueEntryId: item.entry.id,
+                              to: action.to,
+                              resourceId:
+                                action.to === "in_service"
+                                  ? defaultResourceId
+                                  : undefined,
+                            })
+                          }
+                        >
+                          {isEntryPending ? pendingLabel : action.label}
+                        </Button>
+                      ) : null}
+                      {action?.to === "called" && !isNextEligible ? <p className="self-center text-xs text-muted-foreground">{nextEligiblePosition ? `Next in priority order: #${nextEligiblePosition}` : "Waiting for an eligible resource"}</p> : null}
+                      {["waiting", "called"].includes(item.entry.status) ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          loading={isEntryPending}
+                          disabled={Boolean(pendingTransition)}
+                          onClick={() =>
+                            transition.mutate({
+                              queueEntryId: item.entry.id,
+                              to: "no_show",
+                            })
+                          }
+                        >
+                          {isEntryPending ? pendingLabel : "No-show"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </motion.article>
+              );
+            })}
+          </AnimatePresence>
+        ) : (
+          <div className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center">
+            <span className="signal-orb mx-auto h-14 w-14">
+              <Radio className="h-5 w-5" />
+            </span>
+            <p className="mt-5 text-lg font-bold">
+              No customers are currently in the live queue.
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+              New entries will animate here from the real customer flow as soon
+              as they join.
+            </p>
+            <Button
+              variant="outline"
+              className="mt-6"
+              onClick={() => window.location.assign("/")}
+            >
+              Open customer view
+            </Button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
-function Resources({ businessId }: { businessId: string }) { const resources = trpc.resources.list.useQuery({ businessId }); const schedules = trpc.schedules.list.useQuery({ businessId }); const [resource, setResource] = useState({ name: "", resourceType: "", configuredServiceDurationMinutes: 30 }); const [schedule, setSchedule] = useState({ dayOfWeek: 1, opensAt: "09:00", closesAt: "18:00" }); const utils = trpc.useUtils(); const createResource = trpc.resources.create.useMutation({ onSuccess: () => { toast.success("Resource added."); setResource({ name: "", resourceType: "", configuredServiceDurationMinutes: 30 }); utils.resources.list.invalidate({ businessId }); }, onError: error => toast.error(error.message) }); const updateResource = trpc.resources.update.useMutation({ onSuccess: () => { utils.resources.list.invalidate({ businessId }); toast.success("Resource status updated."); }, onError: error => toast.error(error.message) }); const createSchedule = trpc.schedules.create.useMutation({ onSuccess: () => { utils.schedules.list.invalidate({ businessId }); toast.success("Operating schedule saved."); }, onError: error => toast.error(error.message) }); return <section><WorkspaceTitle eyebrow="Capacity configuration" title="Resources, availability, and slots." detail="Define actual capacity before customers discover a bookable time or a live queue." action={<Button variant="outline" onClick={() => window.location.assign("/merchant/services")}>Manage services</Button>} /><div className="mt-8 grid gap-5 xl:grid-cols-[1.1fr_.9fr]"><div className="surface-card rounded-[1.55rem] p-5 sm:p-6"><div className="flex items-center justify-between"><p className="font-bold">Resources</p><Badge variant="secondary">{resources.data?.length ?? 0} configured</Badge></div><div className="mt-5 space-y-3">{resources.data?.length ? resources.data.map(item => <div key={item.id} className="rounded-xl border bg-background/60 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-bold">{item.name}</p><p className="mt-1 text-sm text-muted-foreground">{item.resourceType} · {item.configuredServiceDurationMinutes} min</p></div><select value={item.status} onChange={event => updateResource.mutate({ businessId, resourceId: item.id, changes: { status: event.target.value as "available" | "busy" | "offline" | "maintenance" } })} className="field-polish border bg-card px-3 py-2 text-sm font-bold capitalize"><option value="available">Available</option><option value="busy">Busy</option><option value="offline">Offline</option><option value="maintenance">Maintenance</option></select></div></div>) : <div className="empty-illustration rounded-xl border border-dashed bg-secondary/25 p-6 text-sm leading-6 text-muted-foreground">Add your first real resource to start accepting customer activity.</div>}</div><form className="mt-5 grid gap-3 rounded-[1.2rem] border bg-secondary/40 p-4 sm:grid-cols-[1.2fr_1fr_.7fr_auto]" onSubmit={event => { event.preventDefault(); createResource.mutate({ businessId, resource: { ...resource, capacity: 1, isPublic: "yes" } }); }}><Input required className="field-polish h-10" placeholder="Resource name" value={resource.name} onChange={event => setResource({ ...resource, name: event.target.value })} /><Input required className="field-polish h-10" placeholder="Type" value={resource.resourceType} onChange={event => setResource({ ...resource, resourceType: event.target.value })} /><Input className="field-polish h-10" type="number" min="5" value={resource.configuredServiceDurationMinutes} onChange={event => setResource({ ...resource, configuredServiceDurationMinutes: Number(event.target.value) })} /><Button type="submit" size="icon" loading={createResource.isPending} aria-label="Add resource"><Plus className="h-4 w-4" /></Button></form></div><div className="space-y-5"><div className="surface-card rounded-[1.55rem] p-5"><p className="font-bold">Operating schedule</p><p className="mt-1 text-sm text-muted-foreground">Saved schedules: {schedules.data?.length ?? 0}</p><form className="mt-5 grid grid-cols-3 gap-2" onSubmit={event => { event.preventDefault(); createSchedule.mutate({ businessId, ...schedule, isOpen: "yes" }); }}><select value={schedule.dayOfWeek} onChange={event => setSchedule({ ...schedule, dayOfWeek: Number(event.target.value) })} className="field-polish border bg-background px-2 text-sm font-bold"><option value="0">Sun</option><option value="1">Mon</option><option value="2">Tue</option><option value="3">Wed</option><option value="4">Thu</option><option value="5">Fri</option><option value="6">Sat</option></select><Input className="field-polish" type="time" value={schedule.opensAt} onChange={event => setSchedule({ ...schedule, opensAt: event.target.value })} /><Input className="field-polish" type="time" value={schedule.closesAt} onChange={event => setSchedule({ ...schedule, closesAt: event.target.value })} /><Button className="col-span-3 mt-1" variant="outline" loading={createSchedule.isPending}>{createSchedule.isPending ? "Saving schedule…" : "Save operating hours"}</Button></form></div><div className="surface-card rounded-[1.55rem] p-5"><p className="font-bold">Service-specific slot publishing</p><p className="mt-1 text-sm leading-6 text-muted-foreground">Choose a real service, assign it to a resource, and publish its bookable capacity from the dedicated service workflow.</p><Button className="mt-5 w-full" onClick={() => window.location.assign("/merchant/services")}>Configure service & publish slot<ChevronRight className="h-4 w-4" /></Button></div></div></div></section>; }
+function Resources({ businessId }: { businessId: string }) {
+  const resources = trpc.resources.list.useQuery({ businessId });
+  const schedules = trpc.schedules.list.useQuery({ businessId });
+  const [resource, setResource] = useState({
+    name: "",
+    resourceType: "",
+    configuredServiceDurationMinutes: 30,
+  });
+  const [schedule, setSchedule] = useState({
+    dayOfWeek: 1,
+    opensAt: "09:00",
+    closesAt: "18:00",
+  });
+  const utils = trpc.useUtils();
+  const createResource = trpc.resources.create.useMutation({
+    onSuccess: () => {
+      toast.success("Resource added.");
+      setResource({
+        name: "",
+        resourceType: "",
+        configuredServiceDurationMinutes: 30,
+      });
+      utils.resources.list.invalidate({ businessId });
+    },
+    onError: error => toast.error(error.message),
+  });
+  const updateResource = trpc.resources.update.useMutation({
+    onSuccess: () => {
+      utils.resources.list.invalidate({ businessId });
+      toast.success("Resource status updated.");
+    },
+    onError: error => toast.error(error.message),
+  });
+  const createSchedule = trpc.schedules.create.useMutation({
+    onSuccess: () => {
+      utils.schedules.list.invalidate({ businessId });
+      toast.success("Operating schedule saved.");
+    },
+    onError: error => toast.error(error.message),
+  });
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Capacity configuration"
+        title="Resources, availability, and slots."
+        detail="Define actual capacity before customers discover a bookable time or a live queue."
+        action={
+          <Button
+            variant="outline"
+            onClick={() => window.location.assign("/merchant/services")}
+          >
+            Manage services
+          </Button>
+        }
+      />
+      <div className="mt-8 grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
+        <div className="surface-card rounded-[1.55rem] p-5 sm:p-6">
+          <div className="flex items-center justify-between">
+            <p className="font-bold">Resources</p>
+            <Badge variant="secondary">
+              {resources.data?.length ?? 0} configured
+            </Badge>
+          </div>
+          <div className="mt-5 space-y-3">
+            {resources.data?.length ? (
+              resources.data.map(item => (
+                <div
+                  key={item.id}
+                  className="rounded-xl border bg-background/60 p-4"
+                >
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-bold">{item.name}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {item.resourceType} ·{" "}
+                        {item.configuredServiceDurationMinutes} min
+                      </p>
+                    </div>
+                    <select
+                      value={item.status}
+                      onChange={event =>
+                        updateResource.mutate({
+                          businessId,
+                          resourceId: item.id,
+                          changes: {
+                            status: event.target.value as
+                              "available" | "busy" | "offline" | "maintenance",
+                          },
+                        })
+                      }
+                      className="field-polish border bg-card px-3 py-2 text-sm font-bold capitalize"
+                    >
+                      <option value="available">Available</option>
+                      <option value="busy">Busy</option>
+                      <option value="offline">Offline</option>
+                      <option value="maintenance">Maintenance</option>
+                    </select>
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="empty-illustration rounded-xl border border-dashed bg-secondary/25 p-6 text-sm leading-6 text-muted-foreground">
+                Add your first real resource to start accepting customer
+                activity.
+              </div>
+            )}
+          </div>
+          <form
+            className="mt-5 grid gap-3 rounded-[1.2rem] border bg-secondary/40 p-4 sm:grid-cols-[1.2fr_1fr_.7fr_auto]"
+            onSubmit={event => {
+              event.preventDefault();
+              createResource.mutate({
+                businessId,
+                resource: { ...resource, capacity: 1, isPublic: "yes" },
+              });
+            }}
+          >
+            <Input
+              required
+              className="field-polish h-10"
+              placeholder="Resource name"
+              value={resource.name}
+              onChange={event =>
+                setResource({ ...resource, name: event.target.value })
+              }
+            />
+            <Input
+              required
+              className="field-polish h-10"
+              placeholder="Type"
+              value={resource.resourceType}
+              onChange={event =>
+                setResource({ ...resource, resourceType: event.target.value })
+              }
+            />
+            <Input
+              className="field-polish h-10"
+              type="number"
+              min="5"
+              value={resource.configuredServiceDurationMinutes}
+              onChange={event =>
+                setResource({
+                  ...resource,
+                  configuredServiceDurationMinutes: Number(event.target.value),
+                })
+              }
+            />
+            <Button
+              type="submit"
+              size="icon"
+              loading={createResource.isPending}
+              aria-label="Add resource"
+            >
+              <Plus className="h-4 w-4" />
+            </Button>
+          </form>
+        </div>
+        <div className="space-y-5">
+          <div className="surface-card rounded-[1.55rem] p-5">
+            <p className="font-bold">Operating schedule</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Saved schedules: {schedules.data?.length ?? 0}
+            </p>
+            <form
+              className="mt-5 grid grid-cols-3 gap-2"
+              onSubmit={event => {
+                event.preventDefault();
+                createSchedule.mutate({
+                  businessId,
+                  ...schedule,
+                  isOpen: "yes",
+                });
+              }}
+            >
+              <select
+                value={schedule.dayOfWeek}
+                onChange={event =>
+                  setSchedule({
+                    ...schedule,
+                    dayOfWeek: Number(event.target.value),
+                  })
+                }
+                className="field-polish border bg-background px-2 text-sm font-bold"
+              >
+                <option value="0">Sun</option>
+                <option value="1">Mon</option>
+                <option value="2">Tue</option>
+                <option value="3">Wed</option>
+                <option value="4">Thu</option>
+                <option value="5">Fri</option>
+                <option value="6">Sat</option>
+              </select>
+              <Input
+                className="field-polish"
+                type="time"
+                value={schedule.opensAt}
+                onChange={event =>
+                  setSchedule({ ...schedule, opensAt: event.target.value })
+                }
+              />
+              <Input
+                className="field-polish"
+                type="time"
+                value={schedule.closesAt}
+                onChange={event =>
+                  setSchedule({ ...schedule, closesAt: event.target.value })
+                }
+              />
+              <Button
+                className="col-span-3 mt-1"
+                variant="outline"
+                loading={createSchedule.isPending}
+              >
+                {createSchedule.isPending
+                  ? "Saving schedule…"
+                  : "Save operating hours"}
+              </Button>
+            </form>
+          </div>
+          <div className="surface-card rounded-[1.55rem] p-5">
+            <p className="font-bold">Service-specific slot publishing</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Choose a real service, assign it to a resource, and publish its
+              bookable capacity from the dedicated service workflow.
+            </p>
+            <Button
+              className="mt-5 w-full"
+              onClick={() => window.location.assign("/merchant/services")}
+            >
+              Configure service & publish slot
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
 
-function MerchantBookings({ businessId }: { businessId: string }) { const from = useMemo(() => { const date = new Date(); date.setDate(date.getDate() - 30); return date; }, []); const to = useMemo(() => { const date = new Date(); date.setDate(date.getDate() + 30); return date; }, []); const bookings = trpc.bookings.merchantList.useQuery({ businessId, from, to }); return <section><WorkspaceTitle eyebrow="Booking operations" title="Appointments, with the right context." detail="Upcoming and recent appointments from the active business record." /><div className="surface-card mt-8 overflow-hidden rounded-[1.55rem]">{bookings.data?.length ? <div className="divide-y">{bookings.data.map(item => <div key={item.booking.id} className="flex flex-col gap-3 p-5 transition-colors hover:bg-secondary/35 sm:flex-row sm:items-center sm:justify-between"><div className="flex gap-3"><span className="signal-orb h-10 w-10 shrink-0"><CalendarClock className="h-4 w-4" /></span><div><p className="font-bold">{item.customer.name || "Customer"} <span className="font-medium text-muted-foreground">· {item.resource.name}</span></p><p className="mt-1 text-sm text-muted-foreground">{new Date(item.booking.startsAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p></div></div><Badge variant="secondary" className="h-fit w-fit capitalize">{item.booking.status}</Badge></div>)}</div> : <div className="empty-illustration p-10 text-center"><span className="signal-orb mx-auto h-14 w-14"><CalendarClock className="h-5 w-5" /></span><p className="mt-5 font-bold">No upcoming or recent bookings are available.</p><p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Published slots will appear here when real customers reserve them.</p></div>}</div></section>; }
+function MerchantBookings({ businessId }: { businessId: string }) {
+  const from = useMemo(() => {
+    const date = new Date();
+    date.setDate(date.getDate() - 30);
+    return date;
+  }, []);
+  const to = useMemo(() => {
+    const date = new Date();
+    date.setDate(date.getDate() + 30);
+    return date;
+  }, []);
+  const bookings = trpc.bookings.merchantList.useQuery({
+    businessId,
+    from,
+    to,
+  });
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Booking operations"
+        title="Appointments, with the right context."
+        detail="Upcoming and recent appointments from the active business record."
+      />
+      <div className="surface-card mt-8 overflow-hidden rounded-[1.55rem]">
+        {bookings.data?.length ? (
+          <div className="divide-y">
+            {bookings.data.map(item => (
+              <div
+                key={item.booking.id}
+                className="flex flex-col gap-3 p-5 transition-colors hover:bg-secondary/35 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex gap-3">
+                  <span className="signal-orb h-10 w-10 shrink-0">
+                    <CalendarClock className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <p className="font-bold">
+                      {item.customer.name || "Customer"}{" "}
+                      <span className="font-medium text-muted-foreground">
+                        · {item.resource.name}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {new Date(item.booking.startsAt).toLocaleString([], {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <Badge variant="secondary" className="h-fit w-fit capitalize">
+                  {item.booking.status}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-illustration p-10 text-center">
+            <span className="signal-orb mx-auto h-14 w-14">
+              <CalendarClock className="h-5 w-5" />
+            </span>
+            <p className="mt-5 font-bold">
+              No upcoming or recent bookings are available.
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
+              Published slots will appear here when real customers reserve them.
+            </p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
 
-function Analytics({ businessId }: { businessId: string }) { const [range, setRange] = useState("week"); const bounds = useMemo(() => { const to = new Date(); const from = new Date(); from.setDate(from.getDate() - (range === "month" ? 29 : 6)); return { from, to }; }, [range]); const data = trpc.analytics.get.useQuery({ businessId, ...bounds }); return <section><WorkspaceTitle eyebrow="Record-derived analytics" title="Evidence for better operations." detail="Every metric is calculated from persisted customer, service, and queue records." action={<select value={range} onChange={event => setRange(event.target.value)} className="field-polish border bg-card px-3 py-2 text-sm font-bold"><option value="week">Last 7 days</option><option value="month">Last 30 days</option></select>} />{data.isLoading ? <div className="mt-8 h-72 animate-pulse rounded-[1.55rem] bg-muted" /> : <div className="mt-8 space-y-5"><div className="grid gap-5 lg:grid-cols-2"><MetricPanel title="Booking & service performance" accent="text-[var(--signal-blue)]" items={[{ label: "Confirmed bookings", value: data.data?.confirmedBookings ?? 0 }, { label: "Completed services", value: data.data?.completedServices ?? 0 }, { label: "Average service duration", value: data.data?.averageServiceDurationMinutes === null ? "No data" : `${data.data?.averageServiceDurationMinutes}m` }, { label: "No-shows", value: data.data?.noShows ?? 0 }]} /><MetricPanel title="Queue performance" accent="text-primary" items={[{ label: "Average waiting time", value: data.data?.averageWaitMinutes === null ? "No data" : `${data.data?.averageWaitMinutes}m` }, { label: "Resource utilization", value: data.data?.resourceUtilizationPercent === null ? "No data" : `${data.data?.resourceUtilizationPercent}%` }, { label: "Queue volume", value: data.data?.currentQueueLength ?? 0 }]} /></div><div className="grid gap-5 lg:grid-cols-2"><AnalyticsBarCard title="Bookings created by day" empty="No booking activity has been recorded for this period." data={data.data?.bookingsByDay ?? []} xKey="day" /><AnalyticsBarCard title="Queue volume by hour" empty="No queue activity has been recorded for this period." data={data.data?.queueByHour ?? []} xKey="hour" /></div></div>}</section>; }
-function MetricPanel({ title, items, accent }: { title: string; items: { label: string; value: number | string }[]; accent: string }) { return <div className="surface-card rounded-[1.55rem] p-5"><div className="flex items-center gap-3"><span className={`h-2.5 w-2.5 rounded-full bg-current ${accent}`} /><p className="font-bold">{title}</p></div><div className="mt-5 divide-y">{items.map(item => <div key={item.label} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"><span className="text-sm text-muted-foreground">{item.label}</span><span className="metric-value text-lg font-bold">{item.value}</span></div>)}</div></div>; }
-function AnalyticsBarCard({ title, empty, data, xKey }: { title: string; empty: string; data: Array<{ day?: string; hour?: number; volume: number }>; xKey: "day" | "hour" }) { return <div className="surface-card rounded-[1.55rem] p-5"><p className="font-bold">{title}</p><div className="mt-5 h-64">{data.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={data}><CartesianGrid vertical={false} strokeDasharray="4 4" stroke="var(--border)" /><XAxis dataKey={xKey} tickLine={false} axisLine={false} /><YAxis allowDecimals={false} tickLine={false} axisLine={false} /><Tooltip /><Bar dataKey="volume" fill="var(--signal-blue)" radius={[8, 8, 0, 0]} /></BarChart></ResponsiveContainer> : <ChartEmpty icon={BarChart3} text={empty} />}</div></div>; }
+function Analytics({ businessId }: { businessId: string }) {
+  const [range, setRange] = useState("week");
+  const bounds = useMemo(() => {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - (range === "month" ? 29 : 6));
+    return { from, to };
+  }, [range]);
+  const data = trpc.analytics.get.useQuery({ businessId, ...bounds });
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Record-derived analytics"
+        title="Evidence for better operations."
+        detail="Every metric is calculated from persisted customer, service, and queue records."
+        action={
+          <select
+            value={range}
+            onChange={event => setRange(event.target.value)}
+            className="field-polish border bg-card px-3 py-2 text-sm font-bold"
+          >
+            <option value="week">Last 7 days</option>
+            <option value="month">Last 30 days</option>
+          </select>
+        }
+      />
+      {data.isLoading ? (
+        <div className="mt-8 h-72 animate-pulse rounded-[1.55rem] bg-muted" />
+      ) : (
+        <div className="mt-8 space-y-5">
+          <div className="grid gap-5 lg:grid-cols-2">
+            <MetricPanel
+              title="Booking & service performance"
+              accent="text-[var(--signal-blue)]"
+              items={[
+                {
+                  label: "Confirmed bookings",
+                  value: data.data?.confirmedBookings ?? 0,
+                },
+                {
+                  label: "Completed services",
+                  value: data.data?.completedServices ?? 0,
+                },
+                {
+                  label: "Average service duration",
+                  value:
+                    data.data?.averageServiceDurationMinutes === null
+                      ? "No data"
+                      : `${data.data?.averageServiceDurationMinutes}m`,
+                },
+                { label: "No-shows", value: data.data?.noShows ?? 0 },
+              ]}
+            />
+            <MetricPanel
+              title="Queue performance"
+              accent="text-primary"
+              items={[
+                {
+                  label: "Average waiting time",
+                  value:
+                    data.data?.averageWaitMinutes === null
+                      ? "No data"
+                      : `${data.data?.averageWaitMinutes}m`,
+                },
+                {
+                  label: "Resource utilization",
+                  value:
+                    data.data?.resourceUtilizationPercent === null
+                      ? "No data"
+                      : `${data.data?.resourceUtilizationPercent}%`,
+                },
+                {
+                  label: "Queue volume",
+                  value: data.data?.currentQueueLength ?? 0,
+                },
+              ]}
+            />
+          </div>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <AnalyticsBarCard
+              title="Bookings created by day"
+              empty="No booking activity has been recorded for this period."
+              data={data.data?.bookingsByDay ?? []}
+              xKey="day"
+            />
+            <AnalyticsBarCard
+              title="Queue volume by hour"
+              empty="No queue activity has been recorded for this period."
+              data={data.data?.queueByHour ?? []}
+              xKey="hour"
+            />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+function MetricPanel({
+  title,
+  items,
+  accent,
+}: {
+  title: string;
+  items: { label: string; value: number | string }[];
+  accent: string;
+}) {
+  return (
+    <div className="surface-card rounded-[1.55rem] p-5">
+      <div className="flex items-center gap-3">
+        <span className={`h-2.5 w-2.5 rounded-full bg-current ${accent}`} />
+        <p className="font-bold">{title}</p>
+      </div>
+      <div className="mt-5 divide-y">
+        {items.map(item => (
+          <div
+            key={item.label}
+            className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
+          >
+            <span className="text-sm text-muted-foreground">{item.label}</span>
+            <span className="metric-value text-lg font-bold">{item.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function AnalyticsBarCard({
+  title,
+  empty,
+  data,
+  xKey,
+}: {
+  title: string;
+  empty: string;
+  data: Array<{ day?: string; hour?: number; volume: number }>;
+  xKey: "day" | "hour";
+}) {
+  return (
+    <div className="surface-card rounded-[1.55rem] p-5">
+      <p className="font-bold">{title}</p>
+      <div className="mt-5 h-64">
+        {data.length ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data}>
+              <CartesianGrid
+                vertical={false}
+                strokeDasharray="4 4"
+                stroke="var(--border)"
+              />
+              <XAxis dataKey={xKey} tickLine={false} axisLine={false} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} />
+              <Tooltip />
+              <Bar
+                dataKey="volume"
+                fill="var(--signal-blue)"
+                radius={[8, 8, 0, 0]}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        ) : (
+          <ChartEmpty icon={BarChart3} text={empty} />
+        )}
+      </div>
+    </div>
+  );
+}
 
-function MerchantNotifications() { const notes = trpc.notifications.list.useQuery(); const read = trpc.notifications.markRead.useMutation({ onSuccess: () => notes.refetch() }); return <section><WorkspaceTitle eyebrow="Operations inbox" title="The updates that deserve attention." detail="Real operational events appear here for the authenticated business workspace." /><div className="mt-8 space-y-3">{notes.data?.length ? notes.data.map(note => <button key={note.id} type="button" onClick={() => !note.readAt && read.mutate({ notificationId: note.id })} className={`surface-card w-full rounded-[1.3rem] p-5 text-left transition-all hover:-translate-y-px ${note.readAt ? "" : "border-primary/30 bg-primary/5"}`}><div className="flex gap-3"><span className="signal-orb h-9 w-9 shrink-0"><Bell className="h-4 w-4" /></span><div><p className="font-bold">{note.title}</p><p className="mt-1 text-sm text-muted-foreground">{note.message}</p></div></div></button>) : <div className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center text-sm text-muted-foreground">No operational events have created notifications yet.</div>}</div></section>; }
-function BusinessSettings({ business }: { business: { id: string; name: string; category: string; description: string | null; area: string | null; phone: string | null; defaultServiceDurationMinutes: number; settings: Record<string, unknown> | null } | undefined }) { const [description, setDescription] = useState(business?.description ?? ""); const update = trpc.businesses.update.useMutation({ onSuccess: () => toast.success("Business settings saved."), onError: error => toast.error(error.message) }); if (!business) return null; return <section className="max-w-3xl"><WorkspaceTitle eyebrow="Business profile" title="Keep customer information current." detail="This copy appears in the real customer discovery and business-detail experience." /><div className="surface-card mt-8 rounded-[1.55rem] p-6"><div className="grid gap-5 sm:grid-cols-2"><FormField label="Business name"><Input disabled className="field-polish h-11" value={business.name} /></FormField><FormField label="Category"><Input disabled className="field-polish h-11" value={business.category} /></FormField></div><FormField label="Customer-facing description"><Textarea className="field-polish mt-2 min-h-32" value={description} onChange={event => setDescription(event.target.value)} placeholder="Describe your business" /></FormField><Button className="mt-6" loading={update.isPending} onClick={() => update.mutate({ businessId: business.id, changes: { description } })}>{update.isPending ? "Saving changes…" : "Save changes"}<Check className="h-4 w-4" /></Button></div><QueueStageColorSettings businessId={business.id} businessName={business.name} businessCategory={business.category} settings={business.settings} /></section>; }
-function AdminStrip() { const stats = trpc.admin.platformStatistics.useQuery(); return <div className="mt-7 rounded-[1.4rem] border border-primary/20 bg-primary/5 p-5"><p className="text-sm font-bold text-primary">Administrator summary</p><p className="mt-1 text-sm text-muted-foreground">Platform totals are derived from persisted platform records.</p><div className="mt-4 flex flex-wrap gap-2">{stats.data ? Object.entries(stats.data).map(([key, value]) => <Badge key={key} variant="secondary">{key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`)}: {value}</Badge>) : <Badge variant="secondary">Loading platform totals</Badge>}</div></div>; }
-function OperationalHistory({ businessId }: { businessId: string }) { const history = trpc.history.list.useQuery({ businessId }); return <section><WorkspaceTitle eyebrow="Audit trail" title="Every operational action, in order." detail="A tenant-scoped record of the events that move your operation." /><div className="surface-card mt-8 overflow-hidden rounded-[1.55rem]">{history.data?.length ? <div className="divide-y">{history.data.map(({ event, actor }) => <div key={event.id} className="flex items-start gap-4 p-5"><span className="signal-orb mt-0.5 h-9 w-9 shrink-0"><ListChecks className="h-3.5 w-3.5" /></span><div><p className="font-bold capitalize">{event.eventType.replaceAll("_", " ")}</p><p className="mt-1 text-sm text-muted-foreground">{actor?.name || "System event"} · {new Date(event.occurredAt).toLocaleString()}</p></div></div>)}</div> : <div className="empty-illustration p-10 text-center text-sm text-muted-foreground">No operational events have been created for this business yet.</div>}</div></section>; }
-function AdminRecords() { const { user } = useAuth(); const records = trpc.admin.records.useQuery(undefined, { enabled: user?.role === "admin" }); if (user?.role !== "admin") return <section className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center"><p className="font-bold">Administrator access is required.</p></section>; return <section><WorkspaceTitle eyebrow="Platform review" title="Accounts and businesses." detail="Read-only platform review for authorized administrators." /><div className="mt-8 grid gap-5 xl:grid-cols-2"><RecordPanel title="Recent accounts">{records.data?.accounts.length ? records.data.accounts.map(account => <div key={account.id} className="border-b p-4 last:border-0"><p className="font-bold">{account.name || "Unnamed account"}</p><p className="mt-1 text-xs text-muted-foreground">{account.email || "No email"} · {account.role}</p></div>) : <div className="p-6 text-sm text-muted-foreground">No account records.</div>}</RecordPanel><RecordPanel title="Businesses">{records.data?.businesses.length ? records.data.businesses.map(({ business, owner }) => <div key={business.id} className="border-b p-4 last:border-0"><p className="font-bold">{business.name}</p><p className="mt-1 text-xs text-muted-foreground">{business.category} · Owner: {owner.name || owner.email || "Unknown"}</p></div>) : <div className="p-6 text-sm text-muted-foreground">No business records.</div>}</RecordPanel></div></section>; }
-function RecordPanel({ title, children }: { title: string; children: React.ReactNode }) { return <div className="surface-card overflow-hidden rounded-[1.55rem]"><div className="border-b px-5 py-4 font-bold">{title}</div>{children}</div>; }
-function FormField({ label, children }: { label: string; children: React.ReactNode }) { return <label className="grid gap-2 text-sm font-bold"><Label className="text-muted-foreground">{label}</Label>{children}</label>; }
+function MerchantNotifications() {
+  const notes = trpc.notifications.list.useQuery();
+  const read = trpc.notifications.markRead.useMutation({
+    onSuccess: () => notes.refetch(),
+  });
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Operations inbox"
+        title="The updates that deserve attention."
+        detail="Real operational events appear here for the authenticated business workspace."
+      />
+      <div className="mt-8 space-y-3">
+        {notes.data?.length ? (
+          notes.data.map(note => (
+            <button
+              key={note.id}
+              type="button"
+              onClick={() =>
+                !note.readAt && read.mutate({ notificationId: note.id })
+              }
+              className={`surface-card w-full rounded-[1.3rem] p-5 text-left transition-all hover:-translate-y-px ${note.readAt ? "" : "border-primary/30 bg-primary/5"}`}
+            >
+              <div className="flex gap-3">
+                <span className="signal-orb h-9 w-9 shrink-0">
+                  <Bell className="h-4 w-4" />
+                </span>
+                <div>
+                  <p className="font-bold">{note.title}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {note.message}
+                  </p>
+                </div>
+              </div>
+            </button>
+          ))
+        ) : (
+          <div className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center text-sm text-muted-foreground">
+            No operational events have created notifications yet.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+function BusinessSettings({
+  business,
+}: {
+  business:
+    | {
+        id: string;
+        name: string;
+        category: string;
+        description: string | null;
+        area: string | null;
+        phone: string | null;
+        defaultServiceDurationMinutes: number;
+        settings: Record<string, unknown> | null;
+      }
+    | undefined;
+}) {
+  const [description, setDescription] = useState(business?.description ?? "");
+  const update = trpc.businesses.update.useMutation({
+    onSuccess: () => toast.success("Business settings saved."),
+    onError: error => toast.error(error.message),
+  });
+  if (!business) return null;
+  return (
+    <section className="max-w-3xl">
+      <WorkspaceTitle
+        eyebrow="Business profile"
+        title="Keep customer information current."
+        detail="This copy appears in the real customer discovery and business-detail experience."
+      />
+      <div className="surface-card mt-8 rounded-[1.55rem] p-6">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <FormField label="Business name">
+            <Input
+              disabled
+              className="field-polish h-11"
+              value={business.name}
+            />
+          </FormField>
+          <FormField label="Category">
+            <Input
+              disabled
+              className="field-polish h-11"
+              value={business.category}
+            />
+          </FormField>
+        </div>
+        <FormField label="Customer-facing description">
+          <Textarea
+            className="field-polish mt-2 min-h-32"
+            value={description}
+            onChange={event => setDescription(event.target.value)}
+            placeholder="Describe your business"
+          />
+        </FormField>
+        <Button
+          className="mt-6"
+          loading={update.isPending}
+          onClick={() =>
+            update.mutate({ businessId: business.id, changes: { description } })
+          }
+        >
+          {update.isPending ? "Saving changes…" : "Save changes"}
+          <Check className="h-4 w-4" />
+        </Button>
+      </div>
+      <QueueStageColorSettings
+        businessId={business.id}
+        businessName={business.name}
+        businessCategory={business.category}
+        settings={business.settings}
+      />
+    </section>
+  );
+}
+function AdminStrip() {
+  const stats = trpc.admin.platformStatistics.useQuery();
+  return (
+    <div className="mt-7 rounded-[1.4rem] border border-primary/20 bg-primary/5 p-5">
+      <p className="text-sm font-bold text-primary">Administrator summary</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Platform totals are derived from persisted platform records.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {stats.data ? (
+          Object.entries(stats.data).map(([key, value]) => (
+            <Badge key={key} variant="secondary">
+              {key.replace(/[A-Z]/g, letter => ` ${letter.toLowerCase()}`)}:{" "}
+              {value}
+            </Badge>
+          ))
+        ) : (
+          <Badge variant="secondary">Loading platform totals</Badge>
+        )}
+      </div>
+    </div>
+  );
+}
+function OperationalHistory({ businessId }: { businessId: string }) {
+  const history = trpc.history.list.useQuery({ businessId });
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Audit trail"
+        title="Every operational action, in order."
+        detail="A tenant-scoped record of the events that move your operation."
+      />
+      <div className="surface-card mt-8 overflow-hidden rounded-[1.55rem]">
+        {history.data?.length ? (
+          <div className="divide-y">
+            {history.data.map(({ event, actor }) => (
+              <div key={event.id} className="flex items-start gap-4 p-5">
+                <span className="signal-orb mt-0.5 h-9 w-9 shrink-0">
+                  <ListChecks className="h-3.5 w-3.5" />
+                </span>
+                <div>
+                  <p className="font-bold capitalize">
+                    {event.eventType.replaceAll("_", " ")}
+                  </p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {actor?.name || "System event"} ·{" "}
+                    {new Date(event.occurredAt).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty-illustration p-10 text-center text-sm text-muted-foreground">
+            No operational events have been created for this business yet.
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+function AdminRecords() {
+  const { user } = useAuth();
+  const records = trpc.admin.records.useQuery(undefined, {
+    enabled: user?.role === "admin",
+  });
+  if (user?.role !== "admin")
+    return (
+      <section className="empty-illustration surface-card rounded-[1.55rem] p-10 text-center">
+        <p className="font-bold">Administrator access is required.</p>
+      </section>
+    );
+  return (
+    <section>
+      <WorkspaceTitle
+        eyebrow="Platform review"
+        title="Accounts and businesses."
+        detail="Read-only platform review for authorized administrators."
+      />
+      <div className="mt-8 grid gap-5 xl:grid-cols-2">
+        <RecordPanel title="Recent accounts">
+          {records.data?.accounts.length ? (
+            records.data.accounts.map(account => (
+              <div key={account.id} className="border-b p-4 last:border-0">
+                <p className="font-bold">{account.name || "Unnamed account"}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {account.email || "No email"} · {account.role}
+                </p>
+              </div>
+            ))
+          ) : (
+            <div className="p-6 text-sm text-muted-foreground">
+              No account records.
+            </div>
+          )}
+        </RecordPanel>
+        <RecordPanel title="Businesses">
+          {records.data?.businesses.length ? (
+            records.data.businesses.map(({ business, owner }) => (
+              <div key={business.id} className="border-b p-4 last:border-0">
+                <p className="font-bold">{business.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {business.category} · Owner:{" "}
+                  {owner.name || owner.email || "Unknown"}
+                </p>
+              </div>
+            ))
+          ) : (
+            <div className="p-6 text-sm text-muted-foreground">
+              No business records.
+            </div>
+          )}
+        </RecordPanel>
+      </div>
+    </section>
+  );
+}
+function RecordPanel({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="surface-card overflow-hidden rounded-[1.55rem]">
+      <div className="border-b px-5 py-4 font-bold">{title}</div>
+      {children}
+    </div>
+  );
+}
+function FormField({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="grid gap-2 text-sm font-bold">
+      <Label className="text-muted-foreground">{label}</Label>
+      {children}
+    </label>
+  );
+}

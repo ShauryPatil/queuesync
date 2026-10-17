@@ -11,10 +11,10 @@ import { MyBookings, Notifications, ProfileSettings } from "./pages/CustomerAcco
 import MerchantWorkspace from "./pages/MerchantWorkspace";
 import MerchantServices from "./pages/MerchantServices";
 import { CustomerExperienceSurface } from "./components/ExperienceSurface";
-import Login from "./pages/Login";
+import SignIn from "./pages/SignIn";
 
 function Router() {
-  return <Switch><Route path="/login" component={Login} /><Route path="/" component={Home} /><Route path="/explore" component={Home} /><Route path="/business/:businessId" component={BusinessDetails} /><Route path="/live-queue" component={LiveQueue} /><Route path="/my-bookings" component={() => <CustomerExperienceSurface page="account"><MyBookings /></CustomerExperienceSurface>} /><Route path="/notifications" component={() => <CustomerExperienceSurface page="account"><Notifications /></CustomerExperienceSurface>} /><Route path="/profile" component={() => <CustomerExperienceSurface page="account"><ProfileSettings /></CustomerExperienceSurface>} /><Route path="/settings" component={() => <CustomerExperienceSurface page="account"><ProfileSettings /></CustomerExperienceSurface>} /><Route path="/merchant/services" component={MerchantServices} /><Route path="/merchant" component={MerchantWorkspace} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>;
+  return <Switch><Route path="/sign-in" component={SignIn} /><Route path="/" component={Home} /><Route path="/explore" component={Home} /><Route path="/business/:businessId" component={BusinessDetails} /><Route path="/live-queue" component={LiveQueue} /><Route path="/my-bookings" component={() => <CustomerExperienceSurface page="account"><MyBookings /></CustomerExperienceSurface>} /><Route path="/notifications" component={() => <CustomerExperienceSurface page="account"><Notifications /></CustomerExperienceSurface>} /><Route path="/profile" component={() => <CustomerExperienceSurface page="account"><ProfileSettings /></CustomerExperienceSurface>} /><Route path="/settings" component={() => <CustomerExperienceSurface page="account"><ProfileSettings /></CustomerExperienceSurface>} /><Route path="/merchant/services" component={MerchantServices} /><Route path="/merchant" component={MerchantWorkspace} /><Route path="/404" component={NotFound} /><Route component={NotFound} /></Switch>;
 }
 
 export default function App() {

@@ -113,3 +113,12 @@
 - [ ] Add genuine operating hours for Shap that cover a live demo window, then join the Hair dry queue on Testres.
 - [ ] Complete and verify Hair dry queue call → start → complete transitions with customer updates, resource release, notification, audit, and final snapshots.
 - [x] Keep the Hair dry end-to-end item scoped to the validated booking path until the live queue transition path is demonstrated.
+
+## Updated master scope progress
+
+- [x] Add merchant-defined, service-specific customer intake fields with server-side validation, persisted responses, and customer/merchant views.
+- [x] Add per-business configurable queue priority levels, deterministic priority ordering, actor/timestamp/reason audit data, event history, live position updates, and in-app customer notifications.
+- [x] Apply and verify the additive Supabase migration for queue priority and service intake.
+- [ ] Add browser notifications when a customer grants permission; keep in-app notifications as the reliable default.
+- [ ] Add merchant-configured holidays/closures and a clear open/closed queue control.
+- [ ] Defer new Electron UI, offline cache, and sync-engine work to the later desktop phase; keep the central database as the only source of truth.

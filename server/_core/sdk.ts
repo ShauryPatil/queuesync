@@ -30,11 +30,12 @@ const GET_USER_INFO_WITH_JWT_PATH = `/webdev.v1.WebDevAuthPublicService/GetUserI
 
 class OAuthService {
   constructor(private client: ReturnType<typeof axios.create>) {
-    console.log("[OAuth] Initialized with baseURL:", ENV.oAuthServerUrl);
+    // Legacy Manus OAuth is optional for local Supabase Auth installations.
+  }
+
+  private assertConfigured() {
     if (!ENV.oAuthServerUrl) {
-      console.error(
-        "[OAuth] ERROR: OAUTH_SERVER_URL is not configured! Set OAUTH_SERVER_URL environment variable."
-      );
+      throw new Error("The legacy OAuth provider is not configured.");
     }
   }
 
@@ -46,6 +47,7 @@ class OAuthService {
     code: string,
     state: string
   ): Promise<ExchangeTokenResponse> {
+    this.assertConfigured();
     const payload: ExchangeTokenRequest = {
       clientId: ENV.appId,
       grantType: "authorization_code",
@@ -64,6 +66,7 @@ class OAuthService {
   async getUserInfoByToken(
     token: ExchangeTokenResponse
   ): Promise<GetUserInfoResponse> {
+    this.assertConfigured();
     const { data } = await this.client.post<GetUserInfoResponse>(
       GET_USER_INFO_PATH,
       {
@@ -285,6 +288,11 @@ class SDKServer {
       return buildCronUser(userInfo);
     }
 
+    // Dummy / demo login — no DB required.
+    if (session.openId.startsWith(DUMMY_OPEN_ID_PREFIX)) {
+      return buildDummyUser(session.openId, session.name || "Demo User");
+    }
+
     const sessionUserId = session.openId;
     const signedInAt = new Date();
     let user = await db.getUserByOpenId(sessionUserId);
@@ -321,6 +329,22 @@ class SDKServer {
 }
 
 const CRON_OPEN_ID_PREFIX = "cron_";
+const DUMMY_OPEN_ID_PREFIX = "dummy_";
+
+function buildDummyUser(openId: string, name: string): AuthenticatedUser {
+  const now = new Date();
+  return {
+    id: -1,
+    openId,
+    name,
+    email: "demo@queuesync.local",
+    loginMethod: "dummy",
+    role: "merchant",
+    createdAt: now,
+    updatedAt: now,
+    lastSignedIn: now,
+  } as AuthenticatedUser;
+}
 
 /** Result of `sdk.authenticateRequest`. Cron callbacks set `isCron=true` and `taskUid`; see `/home/ubuntu/skills/webdev-periodic-updates/SKILL.md`. */
 export type AuthenticatedUser = User & {

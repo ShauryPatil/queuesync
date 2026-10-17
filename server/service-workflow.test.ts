@@ -9,6 +9,7 @@ vi.mock("./db", () => ({
   createSlot: vi.fn(),
   createEvent: vi.fn(),
   getBusinessById: vi.fn(),
+  getBusinessQueuePriorities: vi.fn().mockResolvedValue([{ id: "normal", label: "Normal", weight: 0 }, { id: "priority", label: "Priority", weight: 10 }, { id: "high-priority", label: "High priority", weight: 20 }]),
   isBusinessOpenNow: vi.fn(),
   getActiveCustomerQueue: vi.fn(),
   createQueueEntry: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("./db", () => ({
   listLiveQueue: vi.fn(),
   createNotification: vi.fn(),
   getBusinessMemberUserIds: vi.fn(),
+  transitionQueueEntry: vi.fn(),
 }));
 
 import * as db from "./db";
@@ -31,6 +33,24 @@ const merchantContext = { user: { id: 7, openId: "merchant-7", name: "Merchant",
 const customerContext = { user: { id: 11, openId: "customer-11", name: "Customer", email: "customer@example.com", loginMethod: "test", role: "customer", createdAt: now, updatedAt: now, lastSignedIn: now }, req: { protocol: "https", headers: {} }, res: { clearCookie: vi.fn() } } as unknown as TrpcContext;
 
 describe("QueueSync durable service and queue safety workflow", () => {
+  it("blocks calling a lower-priority customer while an eligible higher-priority customer waits", async () => {
+    const current = { id: "queue-normal", businessId: "business-1", customerId: 11, resourceId: null, serviceId: null, bookingId: null, activeKey: "business-1:11", status: "waiting" as const, joinedAt: now, calledAt: null, startedAt: null, completedAt: null, noShowAt: null, cancelledAt: null, estimatedWaitMinutes: null, estimationBasis: null, notes: null, priorityLabel: "Normal", priorityWeight: 0, createdAt: now, updatedAt: now };
+    const higherPriority = { ...current, id: "queue-priority", customerId: 12, activeKey: "business-1:12", priorityLabel: "Priority", priorityWeight: 10 };
+    vi.mocked(db.getQueueEntry).mockResolvedValue(current);
+    vi.mocked(db.getMember).mockResolvedValue({ id: 1, businessId: "business-1", userId: 7, role: "owner", createdAt: now, updatedAt: now });
+    vi.mocked(db.listLiveQueue).mockResolvedValue([
+      { entry: higherPriority, customer: { ...customerContext.user, id: 12 }, resource: null },
+      { entry: current, customer: customerContext.user, resource: null },
+    ]);
+
+    const caller = appRouter.createCaller(merchantContext);
+    await expect(caller.queue.transition({ queueEntryId: current.id, to: "called" })).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("Call the next eligible customer"),
+    });
+    expect(db.transitionQueueEntry).not.toHaveBeenCalled();
+  });
+
   it("persists a merchant-created service within an authorized business", async () => {
     vi.mocked(db.getMember).mockResolvedValue({ id: 1, businessId: "business-1", userId: 7, role: "owner", createdAt: now, updatedAt: now });
     vi.mocked(db.createService).mockResolvedValue({ id: "service-1", businessId: "business-1", name: "Gaming session", description: "A real thirty-minute booking", durationMinutes: 30, capacity: 1, priceCents: 50000, status: "active", createdAt: now, updatedAt: now });

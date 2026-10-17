@@ -23,8 +23,10 @@ Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_OAUTH_PORT
 
 | Value | Where to obtain it | Exposure rule | Purpose |
 |---|---|---|---|
-| `SUPABASE_URL` | Supabase project settings | Server and public web configuration as appropriate | Supabase project endpoint. |
-| `SUPABASE_ANON_KEY` | Supabase project settings | Browser-safe only when RLS is enabled | Customer and merchant authenticated access. |
+| `VITE_SUPABASE_URL` | Supabase project settings | Public | Supabase Auth project endpoint. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase API Keys | Public; never use a secret or service-role key here | Browser Supabase Auth client. |
+| `SUPABASE_URL` | Supabase project settings | Server | Supabase Auth session verification endpoint (can fall back to `VITE_SUPABASE_URL`). |
+| `SUPABASE_PUBLISHABLE_KEY` | Supabase API Keys | Server; publishable key only | Validates Supabase access tokens through Auth. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase project settings | **Server only; never commit or expose in the desktop/web renderer** | Administrative migration and secure server automation. |
 | `SUPABASE_DB_URL` | Supabase database settings | Server only | PostgreSQL connection for the final database adapter. |
 | `QUEUESYNC_WEB_URL` | Your deployed QueueSync URL | Desktop build environment only | The URL loaded by the packaged Electron merchant app. |
@@ -32,7 +34,13 @@ Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_OAUTH_PORT
 
 ## Supabase production database path
 
-Create a Supabase project, enable email/password or the selected authentication providers, and apply [`supabase/migrations/0001_queuesync.sql`](../supabase/migrations/0001_queuesync.sql) through the Supabase SQL editor or CLI. The migration creates the multi-tenant PostgreSQL tables, indexes, and Row Level Security policies. Test each policy using one customer and two merchant accounts belonging to different businesses before importing any operational data.
+Create a Supabase project and apply migrations `0001_queuesync.sql`, `0002_services_and_booking_guards.sql`, `0003_lock_down_rls_auto_enable.sql`, and `0004_queuesync_runtime_postgres.sql` in order through the Supabase SQL editor or CLI. Migrations 0001–0003 create the Supabase Auth/Data API schema and policies. Migration 0004 creates the private `queuesync_runtime` schema used by QueueSync's server-side PostgreSQL adapter; it preserves the app's existing OAuth users and integer IDs. The runtime schema is intentionally not exposed through the Data API. The server uses its protected database connection and applies tenant authorization in its routes.
+
+Set `SUPABASE_DB_URL` in the ignored root `.env` file using the Session pooler connection string from the Supabase dashboard. Download the project CA certificate from **Settings → Infrastructure → SSL Configuration**, save it as `supabase/prod-ca-2021.crt`, and set `SUPABASE_DB_CA_CERT=./supabase/prod-ca-2021.crt`. QueueSync verifies the database certificate and hostname; do not disable certificate verification. Keep the database password server-side. The desktop and web renderers must never receive this connection string.
+
+## Supabase email sign-in
+
+QueueSync uses Supabase Auth email and password and exchanges a validated Supabase access token for a QueueSync HTTP-only session. The ignored root `.env` contains `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; the publishable key is safe for browser use. Never use a `service_role` or secret key in either variable. Hosted Supabase projects require email confirmation by default. To defer verification during development, turn off **Confirm email** in **Authentication → Providers → Email**; QueueSync checks this setting before creating an account and does not submit sign-ups while confirmation is on. Turn confirmation back on before public production use.
 
 The current managed development database remains usable for the product build and contains the matching relational model. When the Supabase credentials are provided, wire the PostgreSQL adapter in place of the development database connection, migrate only legitimate records, and verify tenant-isolation tests against the deployed policy layer.
 
