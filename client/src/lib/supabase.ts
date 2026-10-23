@@ -37,6 +37,9 @@ export async function exchangeSupabaseSession(accessToken: string) {
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { error?: string } | null;
+    if (response.status === 404) {
+      throw new Error("QueueSync's API is not connected to this Vercel deployment. Deploy the QueueSync backend, set VITE_API_BASE_URL to its HTTPS origin in Vercel, and redeploy the website.");
+    }
     throw new Error(payload?.error || "Could not establish a QueueSync session.");
   }
 }
