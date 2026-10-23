@@ -201,27 +201,31 @@ function MerchantWorkspaceContent() {
         <main className="merchant-content-shell min-w-0 flex-1">
           <DesktopOperationsRibbon />
           <header className="sticky top-0 z-40 border-b bg-background/78 px-4 py-3 backdrop-blur-xl lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:hidden">
               <div className="min-w-0">
                 <BrandLockup />
-                <p className="mt-1 truncate text-xs font-bold text-muted-foreground">
-                  {active?.business.name}
-                </p>
               </div>
-              <Button asChild variant="outline" size="sm"><Link href="/">Exit</Link></Button>
-              <div className="col-span-2 grid grid-cols-2 gap-2">
-                <select
-                  aria-label="Select active business"
-                  value={activeBusinessId}
-                  onChange={event => setBusinessId(event.target.value)}
-                  className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold"
-                >
-                  {businesses.data?.map(item => (
-                    <option key={item.business.id} value={item.business.id}>
-                      {item.business.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex items-center gap-2">
+                <ThemeControl iconOnly />
+                <Button asChild variant="outline" size="sm"><Link href="/">Exit</Link></Button>
+              </div>
+              <div className="col-span-2 grid grid-cols-[3rem_minmax(0,1fr)] gap-2">
+                <div className="relative min-w-0">
+                  <Building2 aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary" />
+                  <select
+                    aria-label={`Select active business${active?.business.name ? `, current business ${active.business.name}` : ""}`}
+                    title={active?.business.name}
+                    value={activeBusinessId}
+                    onChange={event => setBusinessId(event.target.value)}
+                    className="field-polish min-h-10 w-full appearance-none border bg-card px-2 text-xs font-bold text-transparent"
+                  >
+                    {businesses.data?.map(item => (
+                      <option key={item.business.id} value={item.business.id} className="text-foreground">
+                        {item.business.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               <select
                   aria-label="Select merchant section"
                   value={view}
@@ -239,7 +243,6 @@ function MerchantWorkspaceContent() {
                   ))}
                 </select>
               </div>
-              <ThemeControl className="col-span-2 w-full justify-between" />
             </div>
             <div className="hidden lg:block">
               <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">
@@ -630,10 +633,15 @@ function Overview({
           </div>
         }
       />
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy={analytics.isLoading}>
+      <div className="mt-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-busy={analytics.isLoading}>
         {analytics.isLoading ? (
           Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="h-36 animate-pulse rounded-[1.35rem] border border-border bg-muted/80" />
+            <div key={index} role="status" aria-label="Loading overview metric" className="merchant-metric-command min-h-32 animate-pulse rounded-[1.35rem] p-4 sm:min-h-36 sm:p-5">
+              <span className="block h-4 w-4 rounded bg-muted-foreground/25" />
+              <span className="mt-5 block h-2.5 w-16 rounded bg-muted-foreground/20 sm:mt-7" />
+              <span className="mt-2 block h-8 w-14 rounded bg-muted-foreground/25" />
+              <span className="mt-2 block h-2.5 w-24 max-w-full rounded bg-muted-foreground/15" />
+            </div>
           ))
         ) : analytics.isError ? (
           <div role="alert" className="surface-card col-span-full flex flex-col gap-3 rounded-[1.35rem] p-5 sm:flex-row sm:items-center sm:justify-between">
@@ -662,8 +670,10 @@ function Overview({
             </div>
             <BarChart3 className="h-5 w-5 text-[var(--signal-blue)]" />
           </div>
-          <div className="mt-6 h-64">
-            {analytics.data?.bookingsByDay.length ? (
+          <div className="mt-6 h-52 sm:h-64">
+            {analytics.isLoading ? (
+              <ChartLoading />
+            ) : analytics.data?.bookingsByDay.length ? (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics.data.bookingsByDay}>
                   <CartesianGrid
@@ -779,6 +789,17 @@ function ChartEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
         <p className="mx-auto mt-1 max-w-[36ch] break-words text-xs text-muted-foreground">
           The visual will appear after real operations create records.
         </p>
+      </div>
+    </div>
+  );
+}
+function ChartLoading() {
+  return (
+    <div role="status" aria-label="Loading chart" className="merchant-empty-state grid h-full min-w-0 place-items-center rounded-xl border border-dashed bg-secondary/25 px-4">
+      <div className="w-full max-w-sm animate-pulse space-y-3" aria-hidden="true">
+        <div className="mx-auto h-5 w-5 rounded bg-muted-foreground/25" />
+        <div className="mx-auto h-3 w-40 max-w-full rounded bg-muted-foreground/20" />
+        <div className="mx-auto h-2.5 w-56 max-w-full rounded bg-muted-foreground/15" />
       </div>
     </div>
   );

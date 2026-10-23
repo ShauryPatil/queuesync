@@ -165,13 +165,15 @@ export default function MerchantServices() {
         </aside>
         <main className="merchant-content-shell min-w-0 flex-1">
           <header className="sticky top-0 z-40 border-b bg-background/80 px-4 py-3 backdrop-blur-xl sm:px-6 lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:hidden">
               <Brand href="/merchant" />
-              <Button asChild variant="outline" size="sm"><Link href="/merchant">Overview</Link></Button>
+              <div className="flex items-center gap-2">
+                <ThemeControl iconOnly />
+                <Button asChild variant="outline" size="sm"><Link href="/merchant">Overview</Link></Button>
+              </div>
               <select aria-label="Select merchant section" className="field-polish col-span-2 w-full border bg-card px-3 py-2 text-sm font-bold" value="services" onChange={event => setLocation(merchantSectionHref(event.target.value as typeof merchantSections[number]["id"], businessId))}>
                 {merchantSections.filter(item => item.id !== "admin" || user?.role === "admin").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
               </select>
-              <ThemeControl className="col-span-2 w-full justify-between" />
             </div>
             <div className="hidden lg:block">
               <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">Merchant workspace</p>
