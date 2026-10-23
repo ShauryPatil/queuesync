@@ -1,15 +1,16 @@
 import type { Server as HttpServer } from "http";
+import { randomUUID } from "node:crypto";
+import { createClient, type RealtimeChannel, type SupabaseClient } from "@supabase/supabase-js";
 import { Server, type DefaultEventsMap, type RemoteSocket, type Socket } from "socket.io";
-import { createAdapter } from "@socket.io/redis-adapter";
-import { createClient, type RedisClientType } from "redis";
 import { z } from "zod";
 import { getBusinessById, getMember } from "./db";
 import { sdk } from "./_core/sdk";
 import type { RealtimeEvent } from "../shared/types";
 
 let io: Server | null = null;
-let redisPublisher: RedisClientType | null = null;
-let redisSubscriber: RedisClientType | null = null;
+let supabase: SupabaseClient | null = null;
+let relayChannel: RealtimeChannel | null = null;
+const instanceId = randomUUID();
 
 const businessIdInput = z.string().min(1).max(36).regex(/^[A-Za-z0-9_-]+$/);
 const publicCatalogEventInput = z.object({
@@ -23,6 +24,19 @@ const realtimeEnvelopeInput = z.object({
   businessId: businessIdInput,
   emittedAt: z.string().datetime(),
 });
+const relayPayloadInput = z.union([
+  z.object({ changed: z.enum(["bookings", "queue", "catalog"]) }).strict(),
+  z.object({ catalog: z.enum(["resource", "service"]) }).strict(),
+  z.object({ notification: z.object({ title: z.string().max(160), message: z.string().max(800) }).strict() }).strict(),
+]);
+const relayMessageInput = z.object({
+  version: z.literal(1),
+  origin: z.string().uuid(),
+  kind: z.enum(["merchant", "business", "user"]),
+  userId: z.number().int().positive().optional(),
+  event: realtimeEnvelopeInput,
+  payload: relayPayloadInput,
+}).strict();
 
 function isAllowedSocketOrigin(origin: string | undefined, host: string | undefined) {
   if (!origin) return true; // Native clients have no Origin header; private rooms still require auth.
@@ -60,23 +74,40 @@ async function authenticateSocket(socket: Socket) {
 
 export async function registerRealtimeGateway(server: HttpServer) {
   if (io) return io;
-  const redisUrl = process.env.REDIS_URL;
-  if (!redisUrl && process.env.VERCEL === "1") {
-    throw new Error("REDIS_URL is required on Vercel to share authorized realtime rooms across function instances.");
-  }
-  if (redisUrl) {
-    redisPublisher = createClient({ url: redisUrl });
-    redisSubscriber = redisPublisher.duplicate();
-    redisPublisher.on("error", error => console.error("[Realtime] Redis publisher error", error.message));
-    redisSubscriber.on("error", error => console.error("[Realtime] Redis subscriber error", error.message));
-    try {
-      await Promise.all([redisPublisher.connect(), redisSubscriber.connect()]);
-    } catch (error) {
-      await Promise.all([redisPublisher.isOpen ? redisPublisher.quit() : Promise.resolve(), redisSubscriber.isOpen ? redisSubscriber.quit() : Promise.resolve()]);
-      redisPublisher = null;
-      redisSubscriber = null;
-      throw error;
+  const isVercel = process.env.VERCEL === "1";
+  if (isVercel) {
+    const supabaseUrl = process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL;
+    // A secret/service-role key is needed only by this server-side relay. It is
+    // never sent to browser code. Private channels prevent project users from
+    // subscribing to operational event traffic with the publishable key.
+    const serverKey = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!supabaseUrl || !serverKey) {
+      throw new Error("SUPABASE_URL and the server-only SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY) are required for Vercel realtime relay.");
     }
+    supabase = createClient(supabaseUrl, serverKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    relayChannel = supabase.channel("queuesync:server-relay", { config: { private: true } });
+    relayChannel.on("broadcast", { event: "queue-sync-event" }, message => {
+      void receiveRelayMessage(message.payload);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Timed out connecting to the Supabase Realtime relay.")), 10_000);
+      relayChannel!.subscribe(status => {
+        if (status === "SUBSCRIBED") {
+          clearTimeout(timeout);
+          resolve();
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          clearTimeout(timeout);
+          reject(new Error(`Supabase Realtime relay failed to subscribe (${status}).`));
+        }
+      });
+    }).catch(async error => {
+      if (relayChannel) await supabase?.removeChannel(relayChannel);
+      relayChannel = null;
+      supabase = null;
+      throw error;
+    });
   }
   const gateway = new Server(server, {
     path: "/api/socket.io",
@@ -86,7 +117,6 @@ export async function registerRealtimeGateway(server: HttpServer) {
     cors: { origin: true, credentials: true },
     allowRequest: (request, callback) => callback(null, isAllowedSocketOrigin(request.headers.origin, request.headers.host)),
   });
-  if (redisPublisher && redisSubscriber) gateway.adapter(createAdapter(redisPublisher, redisSubscriber));
   io = gateway;
   io.use(async (socket, next) => {
     const user = await authenticateSocket(socket);
@@ -138,21 +168,32 @@ export async function closeRealtimeGateway() {
   const current = io;
   io = null;
   if (current) await new Promise<void>(resolve => current.close(() => resolve()));
-  const clients = [redisPublisher, redisSubscriber];
-  redisPublisher = null;
-  redisSubscriber = null;
-  await Promise.all(clients.map(async client => {
-    if (client?.isOpen) await client.quit();
-  }));
+  const channel = relayChannel;
+  const client = supabase;
+  relayChannel = null;
+  supabase = null;
+  if (channel && client) await client.removeChannel(channel);
 }
 
-export async function emitMerchantEvent(event: RealtimeEvent) {
-  const envelope = realtimeEnvelopeInput.safeParse(event);
-  if (!envelope.success) return;
-  const changed = envelope.data.event.startsWith("booking:") ? "bookings" : envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated" ? "queue" : "catalog";
+async function publishRelay(message: Omit<z.infer<typeof relayMessageInput>, "version" | "origin">) {
+  const channel = relayChannel;
+  if (!channel) return;
+  try {
+    const result = await channel.send({
+      type: "broadcast",
+      event: "queue-sync-event",
+      payload: { version: 1, origin: instanceId, ...message },
+    });
+    if (result !== "ok") console.error("[Realtime] Supabase relay publish failed", result);
+  } catch (error) {
+    console.error("[Realtime] Supabase relay publish failed", error instanceof Error ? error.message : "unknown error");
+  }
+}
+
+async function deliverMerchantLocally(event: z.infer<typeof realtimeEnvelopeInput>, payload: z.infer<typeof relayPayloadInput>) {
   const current = io;
   if (!current) return;
-  const room = merchantRoom(envelope.data.businessId);
+  const room = merchantRoom(event.businessId);
   let connectedSockets: RemoteSocket<DefaultEventsMap, any>[];
   try {
     connectedSockets = await current.in(room).fetchSockets();
@@ -167,17 +208,55 @@ export async function emitMerchantEvent(event: RealtimeEvent) {
       return;
     }
     try {
-      if (await getMember(envelope.data.businessId, user.id)) recipients.push(socket.id);
+      if (await getMember(event.businessId, user.id)) recipients.push(socket.id);
       else await socket.leave(room);
     } catch {
       await socket.leave(room);
     }
   }));
-  if (!recipients.length) return;
-  current.to(recipients).emit(envelope.data.event, {
-    ...envelope.data,
-    payload: { changed },
-  });
+  if (recipients.length) current.to(recipients).emit(event.event, { ...event, payload });
+}
+
+async function receiveRelayMessage(value: unknown) {
+  const parsed = relayMessageInput.safeParse(value);
+  if (!parsed.success || parsed.data.origin === instanceId) return;
+  const { kind, event, payload, userId } = parsed.data;
+  if (kind === "merchant") {
+    const isMerchantEvent = event.event.startsWith("booking:") || event.event.startsWith("queue:") || event.event === "wait-time:updated" || event.event === "resource:updated";
+    if (!("changed" in payload) || !isMerchantEvent || userId !== undefined) return;
+    await deliverMerchantLocally(event, payload);
+    return;
+  }
+  if (kind === "business") {
+    if (event.event !== "resource:updated" || !("catalog" in payload)) return;
+    io?.to(businessRoom(event.businessId)).emit(event.event, { ...event, payload });
+    return;
+  }
+  const isPrivateQueueUpdate = (event.event.startsWith("queue:") || event.event === "wait-time:updated") && "changed" in payload && payload.changed === "queue";
+  const isPrivateNotification = event.event === "notification:created" && "notification" in payload;
+  if (!userId || (!isPrivateQueueUpdate && !isPrivateNotification)) return;
+  const eventUserId = userRoom(userId);
+  const localSockets = io?.in(eventUserId);
+  if (!localSockets) return;
+  let recipients: string[];
+  try {
+    const sockets = await localSockets.fetchSockets();
+    recipients = sockets
+      .filter(socket => (socket.data.user as { id?: number } | null)?.id === userId)
+      .map(socket => socket.id);
+  } catch {
+    return;
+  }
+  if (recipients.length) io?.to(recipients).emit(event.event, { ...event, payload });
+}
+
+export async function emitMerchantEvent(event: RealtimeEvent) {
+  const envelope = realtimeEnvelopeInput.safeParse(event);
+  if (!envelope.success) return;
+  const changed = envelope.data.event.startsWith("booking:") ? "bookings" : envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated" ? "queue" : "catalog";
+  const payload = { changed } as const;
+  await deliverMerchantLocally(envelope.data, payload);
+  await publishRelay({ kind: "merchant", event: envelope.data, payload });
 }
 
 export function emitPublicBusinessEvent(event: RealtimeEvent) {
@@ -186,6 +265,7 @@ export function emitPublicBusinessEvent(event: RealtimeEvent) {
   const safeEvent = publicCatalogEventInput.safeParse(event);
   if (!safeEvent.success) return;
   io?.to(businessRoom(safeEvent.data.businessId)).emit(safeEvent.data.event, safeEvent.data);
+  void publishRelay({ kind: "business", event: safeEvent.data, payload: safeEvent.data.payload });
 }
 
 export function emitUserEvent(userId: number, event: RealtimeEvent) {
@@ -197,9 +277,11 @@ export function emitUserEvent(userId: number, event: RealtimeEvent) {
     const title = typeof payload?.notification?.title === "string" ? payload.notification.title.slice(0, 160) : "QueueSync";
     const message = typeof payload?.notification?.message === "string" ? payload.notification.message.slice(0, 800) : "A QueueSync update is available.";
     io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { notification: { title, message } } });
+    void publishRelay({ kind: "user", userId, event: envelope.data, payload: { notification: { title, message } } });
     return;
   }
   if (envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated") {
     io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { changed: "queue" } });
+    void publishRelay({ kind: "user", userId, event: envelope.data, payload: { changed: "queue" } });
   }
 }

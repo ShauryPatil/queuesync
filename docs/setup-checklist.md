@@ -17,9 +17,9 @@ Vercel serves the compiled Vite frontend and deploys `api/[...path].ts` as the N
 
 The SPA rewrite excludes `/api`, so tRPC, Supabase session exchange, OAuth endpoints, storage requests, and Socket.IO reach the Vercel Function. Leave `VITE_API_BASE_URL` unset so the website uses its own origin. If it is still configured to an old backend host in Vercel, remove that variable and redeploy. WebSocket connections reconnect and re-subscribe when Vercel ends a function invocation; periodic reconnects are expected.
 
-Add a Redis-compatible service from Vercel Marketplace (or provide a Redis TCP URL from a Redis provider) and set the server-only `REDIS_URL` variable to its `rediss://` or `redis://` connection URL. This is required so authorized rooms and broadcasts are shared across serverless instances. REST-only Redis URL/token credentials are not compatible with this Socket.IO adapter. QueueSync fails closed at API startup on Vercel when `REDIS_URL` is missing. Same-origin browser requests are allowed; set `SOCKET_ALLOWED_ORIGINS` only for additional exact website origins, never `*`.
+QueueSync uses Supabase Realtime Broadcast as a private server-to-server relay for events between Vercel Function instances; no Redis service is used. Set `SUPABASE_SECRET_KEY` (preferred) or the existing `SUPABASE_SERVICE_ROLE_KEY` as a server-only Vercel variable for this relay. Keep it out of browser and desktop renderer variables. Each function instance still delivers only to its local Socket.IO clients, and merchant recipients are rechecked against business membership before delivery. Supabase Broadcast is transient, so persisted API data remains the source of truth and clients refetch after reconnect. Same-origin browser requests are allowed; set `SOCKET_ALLOWED_ORIGINS` only for additional exact website origins, never `*`.
 
-Browser-safe Vercel variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Server-only variables: `JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_DB_URL`, `SUPABASE_DB_CA_CERT_PEM`, and `REDIS_URL`. `SOCKET_ALLOWED_ORIGINS` is optional for extra origins. Set the Supabase database CA certificate contents (PEM) in `SUPABASE_DB_CA_CERT_PEM`; QueueSync still supports `SUPABASE_DB_CA_CERT` as a local certificate file path. Never put database URLs, service-role keys, JWT secrets, Redis credentials, or certificate contents in a `VITE_` variable.
+Browser-safe Vercel variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Server-only variables: `JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_DB_URL`, `SUPABASE_DB_CA_CERT_PEM`, and `SUPABASE_SECRET_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`). `SOCKET_ALLOWED_ORIGINS` is optional for extra origins. Set the Supabase database CA certificate contents (PEM) in `SUPABASE_DB_CA_CERT_PEM`; QueueSync still supports `SUPABASE_DB_CA_CERT` as a local certificate file path. Never put database URLs, service-role/secret keys, JWT secrets, or certificate contents in a `VITE_` variable.
 
 ## Required configuration before the Supabase production migration
 
@@ -29,12 +29,11 @@ Browser-safe Vercel variables: `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABL
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase API Keys | Public; never use a secret or service-role key here | Browser Supabase Auth client. |
 | `SUPABASE_URL` | Supabase project settings | Server | Supabase Auth session verification endpoint (can fall back to `VITE_SUPABASE_URL`). |
 | `SUPABASE_PUBLISHABLE_KEY` | Supabase API Keys | Server; publishable key only | Validates Supabase access tokens through Auth. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase project settings | **Server only; never commit or expose in the desktop/web renderer** | Administrative migration and secure server automation. |
+| `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY` | Supabase project API Keys | **Server only; never commit or expose in the desktop/web renderer** | Authenticates QueueSync's private Realtime Broadcast relay between Vercel Function instances. |
 | `SUPABASE_DB_URL` | Supabase database settings | Server only | PostgreSQL connection for the final database adapter. |
 | `QUEUESYNC_WEB_URL` | Your deployed QueueSync URL | Desktop build environment only | The URL loaded by the packaged Electron merchant app. |
 | `VITE_API_BASE_URL` | Leave unset for same-origin Vercel deployment | Browser-safe URL only | Optional API origin override. Remove any old external backend URL for the all-Vercel setup. |
 | `JWT_SECRET` | Generate a long random secret | Server only | Signs QueueSync HTTP-only sessions. |
-| `REDIS_URL` | Redis TCP connection URL (`rediss://...`) | Server only | Shares Socket.IO rooms and event broadcasts across Vercel Function instances. Required on Vercel. |
 | `SUPABASE_DB_CA_CERT_PEM` | Contents of Supabase's downloaded database CA certificate | Server only | Verifies Supabase PostgreSQL without a local file in the deployment. |
 | `SOCKET_ALLOWED_ORIGINS` | Extra exact website origins, comma-separated | Server only | Only needed for additional cross-origin clients. Same-origin Vercel is allowed automatically. |
 
@@ -52,11 +51,7 @@ The current managed development database remains usable for the product build an
 
 ## Real-time production notes
 
-| Approach | Trade-offs | Cost | Setup complexity |
-|---|---|---:|---|
-| Vercel Function + Redis adapter | Keeps QueueSync's authorized Socket.IO rooms and cross-instance event fan-out. WebSockets close at the function duration limit and clients reconnect/resubscribe. | Vercel Function and Redis provider usage; check current account pricing before enabling. | Requires a Redis TCP URL. |
-
-For this all-Vercel setup, the API Function and Vite frontend deploy from the same Vercel project. Redis is required for cross-instance realtime behavior; Supabase remains the database and authentication provider. Vercel WebSocket connections have a bounded duration, so reconnect/resubscribe is normal.
+For this all-Vercel setup, the API Function and Vite frontend deploy from the same Vercel project. Supabase Realtime Broadcast relays safe event envelopes between function instances; no Redis deployment or `REDIS_URL` is needed. Vercel WebSocket connections have a bounded duration, so reconnect/resubscribe is normal. Events are transient notifications; bookings and queue state are still read from persisted records.
 
 ## Windows merchant desktop package
 

@@ -2,14 +2,32 @@ import { createServer, type AddressInfo } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { io as createClient, type Socket } from "socket.io-client";
 
-const { authenticateRequest, getBusinessById, getMember } = vi.hoisted(() => ({
-  authenticateRequest: vi.fn(),
-  getBusinessById: vi.fn(),
-  getMember: vi.fn(),
-}));
+const { authenticateRequest, getBusinessById, getMember, createSupabaseClient, relayMock, createRelayChannel } = vi.hoisted(() => {
+  const relay = {
+    on: vi.fn((_type: string, _filter: unknown, callback: (message: unknown) => void) => {
+      relayMock.callback = callback;
+      return relay;
+    }),
+    subscribe: vi.fn((callback: (status: string) => void) => {
+      callback("SUBSCRIBED");
+      return relay;
+    }),
+    send: vi.fn(async () => "ok"),
+  };
+  const relayMock = { channel: relay, callback: undefined as ((message: unknown) => void) | undefined, removeChannel: vi.fn(async () => "ok") };
+  return {
+    authenticateRequest: vi.fn(),
+    getBusinessById: vi.fn(),
+    getMember: vi.fn(),
+    relayMock,
+    createRelayChannel: vi.fn(() => relayMock.channel),
+    createSupabaseClient: vi.fn(() => ({ channel: createRelayChannel, removeChannel: relayMock.removeChannel })),
+  };
+});
 
 vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest } }));
 vi.mock("./db", () => ({ getBusinessById, getMember }));
+vi.mock("@supabase/supabase-js", () => ({ createClient: createSupabaseClient }));
 
 import { closeRealtimeGateway, emitMerchantEvent, emitPublicBusinessEvent, emitUserEvent, registerRealtimeGateway } from "./realtime";
 
@@ -77,13 +95,49 @@ afterEach(async () => {
   testUrl = null;
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  relayMock.callback = undefined;
 });
 
 describe("QueueSync realtime access and public payloads", () => {
-  it("requires shared Redis room coordination when running as a Vercel Function", async () => {
+  it("starts on Vercel without Redis and subscribes to the private Supabase relay", async () => {
     vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("SUPABASE_URL", "https://queuesync.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "server-only-test-secret");
     vi.stubEnv("REDIS_URL", "");
-    await expect(registerRealtimeGateway(createServer())).rejects.toThrow("REDIS_URL is required on Vercel");
+    testHttpServer = createServer();
+    await registerRealtimeGateway(testHttpServer);
+    await new Promise<void>(resolve => testHttpServer!.listen(0, "127.0.0.1", resolve));
+    testUrl = `http://127.0.0.1:${(testHttpServer.address() as AddressInfo).port}`;
+
+    expect(createSupabaseClient).toHaveBeenCalledWith("https://queuesync.supabase.co", "server-only-test-secret", expect.any(Object));
+    expect(createRelayChannel).toHaveBeenCalledWith("queuesync:server-relay", { config: { private: true } });
+    expect(relayMock.channel.subscribe).toHaveBeenCalled();
+    await emitMerchantEvent({ event: "booking:created", businessId: "business-a", payload: { booking: { notes: "must not be relayed" } }, emittedAt: new Date().toISOString() });
+    expect(relayMock.channel.send).toHaveBeenCalledWith(expect.objectContaining({
+      type: "broadcast",
+      event: "queue-sync-event",
+      payload: expect.objectContaining({
+        kind: "merchant",
+        event: expect.objectContaining({ businessId: "business-a", event: "booking:created" }),
+        payload: { changed: "bookings" },
+      }),
+    }));
+
+    authenticateRequest.mockImplementation(async (request: { headers: { cookie?: string } }) => ({
+      id: Number(request.headers.cookie?.match(/user=(\d+)/)?.[1]),
+    }));
+    getMember.mockResolvedValue({ businessId: "business-a", userId: 1, role: "staff" });
+    const { client } = await connect(1);
+    await expect(subscribe(client, "subscribe:merchant", "business-a")).resolves.toEqual({ ok: true });
+    const relayedEvent = waitForEvent<Record<string, unknown>>(client, "booking:created");
+    relayMock.callback?.({ payload: {
+      version: 1,
+      origin: "123e4567-e89b-42d3-a456-426614174000",
+      kind: "merchant",
+      event: { event: "booking:created", businessId: "business-a", emittedAt: new Date().toISOString() },
+      payload: { changed: "bookings" },
+    } });
+    await expect(relayedEvent).resolves.toMatchObject({ event: "booking:created", payload: { changed: "bookings" } });
   });
 
   it("rejects browser socket handshakes from unconfigured cross-origins", async () => {
