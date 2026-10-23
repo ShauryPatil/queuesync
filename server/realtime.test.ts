@@ -48,7 +48,7 @@ function expectNoEvent(socket: Socket, name: string, duration = 60) {
 async function connect(identity?: number, origin?: string) {
   if (!testHttpServer) {
     testHttpServer = createServer();
-    registerRealtimeGateway(testHttpServer);
+    await registerRealtimeGateway(testHttpServer);
     await new Promise<void>(resolve => testHttpServer!.listen(0, "127.0.0.1", resolve));
     const port = (testHttpServer.address() as AddressInfo).port;
     testUrl = `http://127.0.0.1:${port}`;
@@ -80,6 +80,12 @@ afterEach(async () => {
 });
 
 describe("QueueSync realtime access and public payloads", () => {
+  it("requires shared Redis room coordination when running as a Vercel Function", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("REDIS_URL", "");
+    await expect(registerRealtimeGateway(createServer())).rejects.toThrow("REDIS_URL is required on Vercel");
+  });
+
   it("rejects browser socket handshakes from unconfigured cross-origins", async () => {
     authenticateRequest.mockImplementation(async (request: { headers: { cookie?: string } }) => {
       if (!request.headers.cookie) throw new Error("unauthenticated");

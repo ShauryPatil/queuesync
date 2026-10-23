@@ -1,11 +1,15 @@
 import type { Server as HttpServer } from "http";
 import { Server, type DefaultEventsMap, type RemoteSocket, type Socket } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
+import { createClient, type RedisClientType } from "redis";
 import { z } from "zod";
 import { getBusinessById, getMember } from "./db";
 import { sdk } from "./_core/sdk";
 import type { RealtimeEvent } from "../shared/types";
 
 let io: Server | null = null;
+let redisPublisher: RedisClientType | null = null;
+let redisSubscriber: RedisClientType | null = null;
 
 const businessIdInput = z.string().min(1).max(36).regex(/^[A-Za-z0-9_-]+$/);
 const publicCatalogEventInput = z.object({
@@ -54,12 +58,36 @@ async function authenticateSocket(socket: Socket) {
   }
 }
 
-export function registerRealtimeGateway(server: HttpServer) {
-  io = new Server(server, {
+export async function registerRealtimeGateway(server: HttpServer) {
+  if (io) return io;
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl && process.env.VERCEL === "1") {
+    throw new Error("REDIS_URL is required on Vercel to share authorized realtime rooms across function instances.");
+  }
+  if (redisUrl) {
+    redisPublisher = createClient({ url: redisUrl });
+    redisSubscriber = redisPublisher.duplicate();
+    redisPublisher.on("error", error => console.error("[Realtime] Redis publisher error", error.message));
+    redisSubscriber.on("error", error => console.error("[Realtime] Redis subscriber error", error.message));
+    try {
+      await Promise.all([redisPublisher.connect(), redisSubscriber.connect()]);
+    } catch (error) {
+      await Promise.all([redisPublisher.isOpen ? redisPublisher.quit() : Promise.resolve(), redisSubscriber.isOpen ? redisSubscriber.quit() : Promise.resolve()]);
+      redisPublisher = null;
+      redisSubscriber = null;
+      throw error;
+    }
+  }
+  const gateway = new Server(server, {
     path: "/api/socket.io",
-    cors: { origin: (origin, callback) => callback(null, isAllowedSocketOrigin(origin, undefined)), credentials: true },
+    // Engine.IO's allowRequest below performs the authoritative origin check
+    // with both Origin and Host. Reflecting here allows same-origin Vercel
+    // requests, whose host is not available to the CORS callback.
+    cors: { origin: true, credentials: true },
     allowRequest: (request, callback) => callback(null, isAllowedSocketOrigin(request.headers.origin, request.headers.host)),
   });
+  if (redisPublisher && redisSubscriber) gateway.adapter(createAdapter(redisPublisher, redisSubscriber));
+  io = gateway;
   io.use(async (socket, next) => {
     const user = await authenticateSocket(socket);
     socket.data.user = user;
@@ -110,6 +138,12 @@ export async function closeRealtimeGateway() {
   const current = io;
   io = null;
   if (current) await new Promise<void>(resolve => current.close(() => resolve()));
+  const clients = [redisPublisher, redisSubscriber];
+  redisPublisher = null;
+  redisSubscriber = null;
+  await Promise.all(clients.map(async client => {
+    if (client?.isOpen) await client.quit();
+  }));
 }
 
 export async function emitMerchantEvent(event: RealtimeEvent) {

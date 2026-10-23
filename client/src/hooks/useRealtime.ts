@@ -14,16 +14,24 @@ export function useRealtime(businessId: string | undefined, onEvent: (event?: Qu
     if (!businessId) { setStatus("idle"); return; }
     setStatus("connecting");
     const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, "");
-    const socket = io(apiBaseUrl, { path: "/api/socket.io", withCredentials: true });
+    const socket = io(apiBaseUrl, { path: "/api/socket.io", transports: ["websocket"], withCredentials: true, reconnection: true });
     const events = ["queue:joined", "queue:updated", "queue:called", "queue:started", "queue:completed", "queue:no-show", "queue:cancelled", "booking:created", "booking:updated", "resource:updated", "wait-time:updated", "notification:created"];
-    socket.emit("subscribe:business", { businessId });
-    if (merchant) socket.emit("subscribe:merchant", { businessId });
+    let hasConnected = false;
+    const subscribeRooms = () => {
+      socket.emit("subscribe:business", { businessId });
+      if (merchant) socket.emit("subscribe:merchant", { businessId });
+    };
     const handleEvent = (payload: QueueSyncRealtimeEvent) => {
       const notification = payload.payload?.notification;
       if (payload.event === "notification:created" && notification && window.QueueSyncDesktop) window.QueueSyncDesktop.notify(notification.title || "QueueSync", notification.message || "A live operation was updated.");
       onEvent(payload);
     };
-    socket.on("connect", () => setStatus("connected"));
+    socket.on("connect", () => {
+      setStatus("connected");
+      subscribeRooms();
+      if (hasConnected) onEvent({ event: "connection:restored" });
+      hasConnected = true;
+    });
     socket.on("disconnect", () => setStatus("disconnected"));
     socket.on("connect_error", () => setStatus("disconnected"));
     events.forEach(event => socket.on(event, handleEvent));

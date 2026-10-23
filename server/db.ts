@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
 import { nanoid } from "nanoid";
+import { attachDatabasePool } from "@vercel/functions";
 import {
   bookings,
   businesses,
@@ -39,9 +40,10 @@ export async function getDb() {
   const connectionString = process.env.SUPABASE_DB_URL;
   if (!database && connectionString) {
     const caPath = process.env.SUPABASE_DB_CA_CERT;
-    if (!caPath) throw new Error("SUPABASE_DB_CA_CERT must point to the Supabase database CA certificate.");
-    const ca = readFileSync(path.resolve(process.cwd(), caPath), "utf8");
-    pool = new Pool({ connectionString, ssl: { ca, rejectUnauthorized: true }, max: 5 });
+    const ca = process.env.SUPABASE_DB_CA_CERT_PEM ?? (caPath ? readFileSync(path.resolve(process.cwd(), caPath), "utf8") : "");
+    if (!ca) throw new Error("Set SUPABASE_DB_CA_CERT_PEM to the certificate contents or SUPABASE_DB_CA_CERT to a certificate file path.");
+    pool = new Pool({ connectionString, ssl: { ca, rejectUnauthorized: true }, max: process.env.VERCEL === "1" ? 1 : 5 });
+    if (process.env.VERCEL === "1") attachDatabasePool(pool);
     database = drizzle(pool);
   }
   return database;

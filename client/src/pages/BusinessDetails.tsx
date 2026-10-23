@@ -65,7 +65,7 @@ function BusinessDetailsContent() {
   );
   const utils = trpc.useUtils();
   const invalidate = useCallback((event?: QueueSyncRealtimeEvent) => {
-    if (event?.event !== "resource:updated") return;
+    if (event?.event !== "resource:updated" && event?.event !== "connection:restored") return;
     void utils.businesses.get.invalidate({ businessId });
     void utils.slots.listPublic.invalidate();
   }, [businessId, utils]);
