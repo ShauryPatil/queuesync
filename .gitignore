@@ -6,6 +6,7 @@
 dist/
 build/
 *.dist
+serverless-api.js
 
 # Environment variables
 .env
