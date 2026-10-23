@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Route, Switch } from "wouter";
@@ -66,5 +66,17 @@ function Router() {
 }
 
 export default function App() {
-  return <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster richColors position="top-right" /><Router /></TooltipProvider></ThemeProvider></ErrorBoundary>;
+  const [toastPosition, setToastPosition] = useState<"top-right" | "bottom-center">(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches
+      ? "bottom-center"
+      : "top-right"
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 639px)");
+    const updatePosition = () => setToastPosition(media.matches ? "bottom-center" : "top-right");
+    updatePosition();
+    media.addEventListener("change", updatePosition);
+    return () => media.removeEventListener("change", updatePosition);
+  }, []);
+  return <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster richColors position={toastPosition} /><Router /></TooltipProvider></ThemeProvider></ErrorBoundary>;
 }

@@ -149,7 +149,7 @@ function BusinessDetailsContent() {
         <div className="mt-5 grid gap-6 lg:mt-7 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,.7fr)] lg:gap-8">
           <section className="min-w-0">
             <MotionReveal>
-              <div className="surface-card relative overflow-hidden rounded-[1.8rem] p-6 sm:p-8">
+              <div className="business-hero-record surface-card relative overflow-hidden rounded-[1.8rem] p-6 sm:p-8">
                 <div className="absolute right-0 top-0 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
                 <div className="relative flex items-start justify-between gap-4">
                   <div className="min-w-0">
@@ -215,10 +215,10 @@ function BusinessDetailsContent() {
                         }}
                         className={`surface-card w-full rounded-[1.35rem] p-5 text-left transition-all ${selectedServiceId === service.id ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
                       >
-                        <div className="flex justify-between gap-3">
-                          <div>
-                            <p className="font-bold">{service.name}</p>
-                            <p className="mt-1 text-sm text-muted-foreground">
+                        <div className="flex min-w-0 items-start justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words font-bold">{service.name}</p>
+                            <p className="mt-1 break-words text-sm text-muted-foreground">
                               {service.description ||
                                 "Configured service offering"}
                             </p>
@@ -240,10 +240,10 @@ function BusinessDetailsContent() {
               </MotionReveal>
             ) : null}
             <MotionReveal delay={0.05} className="mt-9">
-              <div className="flex items-end justify-between gap-3">
-                <div>
+              <div className="flex min-w-0 items-end justify-between gap-3">
+                <div className="min-w-0 flex-1">
                   <div className="section-kicker">Available resources</div>
-                  <h2 className="display-font mt-3 text-3xl font-bold tracking-[-.045em]">
+                  <h2 className="display-font mt-3 break-words text-[clamp(1.7rem,6vw,1.875rem)] font-bold leading-[1.08] tracking-[-.045em]">
                     Choose the service context.
                   </h2>
                 </div>
@@ -254,7 +254,7 @@ function BusinessDetailsContent() {
                   resources.map(resource => (
                     <MotionItem key={resource.id}>
                       <article className="surface-card group rounded-[1.35rem] p-5 transition-transform duration-200 hover:-translate-y-1">
-                        <div className="flex justify-between gap-3">
+                        <div className="flex min-w-0 items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="truncate font-bold">
                               {resource.name}

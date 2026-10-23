@@ -772,11 +772,11 @@ function ConnectionPill({ status }: { status: RealtimeStatus }) {
 }
 function ChartEmpty({ icon: Icon, text }: { icon: LucideIcon; text: string }) {
   return (
-    <div className="merchant-empty-state empty-illustration grid h-full place-items-center rounded-xl border border-dashed bg-secondary/25 text-center">
-      <div>
+    <div className="merchant-empty-state empty-illustration grid h-full min-w-0 place-items-center rounded-xl border border-dashed bg-secondary/25 px-3 text-center">
+      <div className="w-full max-w-sm">
         <Icon className="mx-auto h-5 w-5 text-primary" />
-        <p className="mt-3 text-sm font-semibold">{text}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
+        <p className="mx-auto mt-3 max-w-[28ch] break-words text-sm font-semibold">{text}</p>
+        <p className="mx-auto mt-1 max-w-[36ch] break-words text-xs text-muted-foreground">
           The visual will appear after real operations create records.
         </p>
       </div>
@@ -1511,9 +1511,9 @@ function AnalyticsBarCard({
   xKey: "day" | "hour";
 }) {
   return (
-    <div className="surface-card rounded-[1.55rem] p-5">
+    <div className="surface-card min-w-0 rounded-[1.55rem] p-4 sm:p-5">
       <p className="font-bold">{title}</p>
-      <div className="mt-5 h-64">
+      <div className="mt-5 h-64 min-w-0">
         {data.length ? (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data}>
