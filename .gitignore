@@ -16,6 +16,8 @@ serverless-api.js
 .env.production.local
 supabase/*.crt
 supabase/*.pem
+# Supabase's public root CA is required by the Vercel serverless DB client.
+!supabase/prod-ca-2021.crt
 desktop/runtime-config.json
 drizzle/pg-generated/
 

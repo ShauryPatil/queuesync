@@ -6,7 +6,7 @@
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 300,
-      "includeFiles": "serverless-api.js"
+      "includeFiles": "{serverless-api.js,supabase/prod-ca-2021.crt}"
     }
   },
   "rewrites": [
