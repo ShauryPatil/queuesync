@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Bar,
@@ -44,7 +44,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { useRealtime, type RealtimeStatus } from "@/hooks/useRealtime";
+import { useRealtime, type QueueSyncRealtimeEvent, type RealtimeStatus } from "@/hooks/useRealtime";
 import {
   MotionItem,
   MotionReveal,
@@ -54,37 +54,39 @@ import { DesktopOperationsRibbon } from "@/components/DesktopOperationsRibbon";
 import { QueueStageColorSettings } from "@/components/QueueStageColorSettings";
 import { QueuePrioritySettings } from "@/components/QueuePrioritySettings";
 import { resolveQueueStageColors } from "@shared/queueStageColors";
+import { Link, useLocation } from "wouter";
+import { MerchantSectionNavigation, merchantSectionHref, merchantSections, type MerchantSectionId } from "@/components/MerchantSectionNavigation";
+import { ThemeControl } from "@/components/ThemeControl";
 
-type View =
-  | "overview"
-  | "queue"
-  | "resources"
-  | "bookings"
-  | "analytics"
-  | "notifications"
-  | "history"
-  | "settings"
-  | "admin";
-const nav: { id: View; label: string; icon: LucideIcon }[] = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "queue", label: "Live queue", icon: Radio },
-  { id: "resources", label: "Resources & slots", icon: Wrench },
-  { id: "bookings", label: "Bookings", icon: CalendarClock },
-  { id: "analytics", label: "Analytics", icon: BarChart3 },
-  { id: "notifications", label: "Notifications", icon: Bell },
-  { id: "history", label: "Operational history", icon: ListChecks },
-  { id: "settings", label: "Business settings", icon: Settings2 },
-  { id: "admin", label: "Platform review", icon: SlidersHorizontal },
-];
+type View = MerchantSectionId;
+const nav = merchantSections;
 
 function MerchantWorkspaceContent() {
-  const { user, loading, isAuthenticated, refresh } = useAuth();
+  const { user, loading, isAuthenticated, refresh, error: authError } = useAuth();
+  const [, setLocation] = useLocation();
   const [view, setView] = useState<View>(() => {
     const requested = new URLSearchParams(window.location.search).get("view");
-    return nav.some(item => item.id === requested)
+    return nav.some(item => item.id === requested && item.id !== "services")
       ? (requested as View)
       : "overview";
   });
+  const navigateView = useCallback((next: View) => {
+    if (next === "services") {
+      setLocation("/merchant/services");
+      return;
+    }
+    setView(next);
+    const nextUrl = next === "overview" ? "/merchant" : `/merchant?view=${next}`;
+    window.history.pushState(null, "", nextUrl);
+  }, [setLocation]);
+  useEffect(() => {
+    const restoreView = () => {
+      const requested = new URLSearchParams(window.location.search).get("view");
+      setView(nav.some(item => item.id === requested && item.id !== "services") ? requested as View : "overview");
+    };
+    window.addEventListener("popstate", restoreView);
+    return () => window.removeEventListener("popstate", restoreView);
+  }, []);
   const businesses = trpc.businesses.mine.useQuery(undefined, {
     enabled: isAuthenticated,
   });
@@ -92,14 +94,37 @@ function MerchantWorkspaceContent() {
   const activeBusinessId =
     businessId ?? businesses.data?.[0]?.business.id ?? null;
   const utils = trpc.useUtils();
-  const refreshLive = useCallback(() => {
-    utils.queue.listLive.invalidate();
-    utils.bookings.merchantList.invalidate();
-    utils.resources.list.invalidate();
-    utils.analytics.get.invalidate();
-    utils.notifications.list.invalidate();
-  }, [utils]);
-  useRealtime(activeBusinessId ?? undefined, refreshLive, true);
+  const refreshLive = useCallback((event?: QueueSyncRealtimeEvent) => {
+    const changed = event?.payload?.changed;
+    if (event?.event === "notification:created") {
+      void utils.notifications.list.invalidate();
+      return;
+    }
+    if (changed === "queue") {
+      void utils.queue.listLive.invalidate({ businessId: activeBusinessId ?? "" });
+      void utils.resources.list.invalidate({ businessId: activeBusinessId ?? "" });
+      void utils.analytics.get.invalidate({ businessId: activeBusinessId ?? "" });
+      return;
+    }
+    if (changed === "bookings") {
+      void utils.bookings.merchantList.invalidate({ businessId: activeBusinessId ?? "" });
+      void utils.queue.listLive.invalidate({ businessId: activeBusinessId ?? "" });
+      void utils.analytics.get.invalidate({ businessId: activeBusinessId ?? "" });
+      return;
+    }
+    if (changed === "catalog") {
+      void utils.services.list.invalidate({ businessId: activeBusinessId ?? "" });
+      void utils.resources.list.invalidate({ businessId: activeBusinessId ?? "" });
+      return;
+    }
+    // Unknown envelopes still trigger a safe refresh of the current business views.
+    void utils.queue.listLive.invalidate({ businessId: activeBusinessId ?? "" });
+    void utils.bookings.merchantList.invalidate({ businessId: activeBusinessId ?? "" });
+    void utils.resources.list.invalidate({ businessId: activeBusinessId ?? "" });
+    void utils.analytics.get.invalidate({ businessId: activeBusinessId ?? "" });
+    void utils.notifications.list.invalidate();
+  }, [activeBusinessId, utils]);
+  const realtimeStatus = useRealtime(activeBusinessId ?? undefined, refreshLive, true);
   const reducedMotion = useReducedMotion();
   const activeBusiness =
     businesses.data?.find(item => item.business.id === activeBusinessId)
@@ -113,8 +138,11 @@ function MerchantWorkspaceContent() {
     "--queue-called": queueStageColors.called,
     "--queue-in-service": queueStageColors.in_service,
   } as CSSProperties;
-  if (loading || businesses.isLoading) return <WorkspaceLoading />;
+  if (loading) return <WorkspaceLoading />;
+  if (authError && !isAuthenticated) return <WorkspaceFailure detail={authError.message} onRetry={() => void refresh()} />;
   if (!isAuthenticated) return <MerchantGate />;
+  if (businesses.isLoading) return <WorkspaceLoading />;
+  if (businesses.isError) return <WorkspaceFailure detail={businesses.error.message} onRetry={() => void businesses.refetch()} />;
   if (!activeBusinessId)
     return (
       <Onboarding
@@ -132,26 +160,19 @@ function MerchantWorkspaceContent() {
   );
   return (
     <div
-      className="queue-stage-color-scope min-h-screen overflow-x-clip bg-background"
+      className="queue-stage-color-scope merchant-workspace-layout min-h-screen overflow-x-clip bg-background"
       style={queueStageStyle}
     >
       <div className="flex min-h-screen">
-        <aside className="hidden w-[17.5rem] shrink-0 border-r bg-card/70 p-4 lg:flex lg:flex-col">
+        <aside className="merchant-rail hidden w-[17.5rem] shrink-0 border-r bg-card/70 p-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:self-start lg:flex-col lg:overflow-y-auto">
           <BrandLockup />
           <div className="mt-8">
             <p className="px-3 text-[10px] font-extrabold uppercase tracking-[.16em] text-muted-foreground">
               Operations console
             </p>
-            <nav className="mt-3 space-y-1">
-              {allowedNav.map(item => (
-                <WorkspaceNavItem
-                  key={item.id}
-                  item={item}
-                  active={view === item.id}
-                  onClick={() => setView(item.id)}
-                />
-              ))}
-            </nav>
+            <div className="mt-3">
+              <MerchantSectionNavigation activeSection={view} onNavigate={navigateView} businessId={activeBusinessId} showAdmin={user?.role === "admin"} />
+            </div>
           </div>
           <div className="surface-card mt-auto rounded-[1.3rem] p-4">
             <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">
@@ -172,17 +193,12 @@ function MerchantWorkspaceContent() {
                 </option>
               ))}
             </select>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-3 w-full"
-              onClick={() => window.location.assign("/")}
-            >
-              Customer view
+            <Button asChild variant="ghost" size="sm" className="mt-3 w-full">
+              <Link href="/">Customer view</Link>
             </Button>
           </div>
         </aside>
-        <main className="min-w-0 flex-1">
+        <main className="merchant-content-shell min-w-0 flex-1">
           <DesktopOperationsRibbon />
           <header className="sticky top-0 z-40 border-b bg-background/78 px-4 py-3 backdrop-blur-xl lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden">
@@ -192,13 +208,7 @@ function MerchantWorkspaceContent() {
                   {active?.business.name}
                 </p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.location.assign("/")}
-              >
-                Exit
-              </Button>
+              <Button asChild variant="outline" size="sm"><Link href="/">Exit</Link></Button>
               <div className="col-span-2 grid grid-cols-2 gap-2">
                 <select
                   aria-label="Select active business"
@@ -212,10 +222,14 @@ function MerchantWorkspaceContent() {
                     </option>
                   ))}
                 </select>
-                <select
+              <select
                   aria-label="Select merchant section"
                   value={view}
-                  onChange={event => setView(event.target.value as View)}
+                onChange={event => {
+                  const nextView = event.target.value as View;
+                  if (nextView === "services") setLocation(merchantSectionHref(nextView, activeBusinessId));
+                  else navigateView(nextView);
+                }}
                   className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold"
                 >
                   {allowedNav.map(item => (
@@ -225,6 +239,7 @@ function MerchantWorkspaceContent() {
                   ))}
                 </select>
               </div>
+              <ThemeControl className="col-span-2 w-full justify-between" />
             </div>
             <div className="hidden lg:block">
               <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">
@@ -235,17 +250,12 @@ function MerchantWorkspaceContent() {
               </p>
             </div>
             <div className="hidden lg:flex lg:items-center lg:gap-3">
-              <ConnectionPill status="connected" />
+              <ConnectionPill status={realtimeStatus} />
               <span className="hidden text-sm font-bold xl:block">
                 {user?.name ?? "Merchant"}
               </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => window.location.assign("/")}
-              >
-                Exit
-              </Button>
+              <ThemeControl />
+              <Button asChild variant="outline" size="sm"><Link href="/">Exit</Link></Button>
             </div>
           </header>
           <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
@@ -264,7 +274,8 @@ function MerchantWorkspaceContent() {
                 {view === "overview" && (
                   <Overview
                     businessId={activeBusinessId}
-                    onNavigate={setView}
+                    onNavigate={navigateView}
+                    realtimeStatus={realtimeStatus}
                   />
                 )}
                 {view === "queue" && (
@@ -320,30 +331,6 @@ function BrandLockup() {
     </div>
   );
 }
-function WorkspaceNavItem({
-  item,
-  active,
-  onClick,
-}: {
-  item: (typeof nav)[number];
-  active: boolean;
-  onClick: () => void;
-}) {
-  const Icon = item.icon;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition-all ${active ? "bg-secondary text-foreground shadow-sm" : "text-muted-foreground hover:translate-x-0.5 hover:bg-secondary/60 hover:text-foreground"}`}
-    >
-      <Icon className={`h-4 w-4 ${active ? "text-primary" : ""}`} />
-      {item.label}
-      {active ? (
-        <span className="absolute inset-y-2 left-0 w-1 rounded-r-full bg-primary" />
-      ) : null}
-    </button>
-  );
-}
 function WorkspaceLoading() {
   return (
     <div className="grid min-h-screen place-items-center mesh-bg">
@@ -351,6 +338,18 @@ function WorkspaceLoading() {
         <Loader2 className="h-4 w-4 animate-spin text-primary" />
         <span className="text-sm font-bold">Preparing your workspace</span>
       </div>
+    </div>
+  );
+}
+function WorkspaceFailure({ detail, onRetry }: { detail: string; onRetry: () => void }) {
+  return (
+    <div className="grid min-h-screen place-items-center mesh-bg p-5">
+      <section role="alert" className="surface-card w-full max-w-lg rounded-[1.7rem] p-7 text-center sm:p-9">
+        <span className="signal-orb mx-auto h-12 w-12"><Activity className="h-5 w-5" /></span>
+        <h1 className="display-font mt-5 text-2xl font-bold">Workspace unavailable</h1>
+        <p className="mt-3 text-sm leading-6 text-muted-foreground">{detail || "QueueSync could not load the merchant workspace. Check your connection and retry."}</p>
+        <Button className="mt-6" onClick={onRetry}>Try again</Button>
+      </section>
     </div>
   );
 }
@@ -551,13 +550,13 @@ function WorkspaceTitle({
 function Overview({
   businessId,
   onNavigate,
+  realtimeStatus,
 }: {
   businessId: string;
   onNavigate: (view: View) => void;
+  realtimeStatus: RealtimeStatus;
 }) {
   const [range, setRange] = useState<"today" | "week" | "month">("week");
-  const silentRefresh = useCallback(() => {}, []);
-  const realtimeStatus = useRealtime(businessId, silentRefresh, true);
   const bounds = useMemo(() => {
     const to = new Date();
     const from = new Date();
@@ -631,21 +630,28 @@ function Overview({
           </div>
         }
       />
-      <MotionStagger className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {analytics.isLoading
-          ? Array.from({ length: 4 }).map((_, index) => (
-              <div
-                key={index}
-                className="h-40 animate-pulse rounded-[1.35rem] bg-muted"
-              />
-            ))
-          : metrics.map(metric => (
-              <MotionItem key={metric.label}>
-                <MetricCard {...metric} />
-              </MotionItem>
-            ))}
-      </MotionStagger>
-      <div className="mt-7 grid gap-5 xl:grid-cols-[1.25fr_.75fr]">
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy={analytics.isLoading}>
+        {analytics.isLoading ? (
+          Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="h-36 animate-pulse rounded-[1.35rem] border border-border bg-muted/80" />
+          ))
+        ) : analytics.isError ? (
+          <div role="alert" className="surface-card col-span-full flex flex-col gap-3 rounded-[1.35rem] p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="font-bold">Overview metrics could not load.</p>
+              <p className="mt-1 text-sm text-muted-foreground">{analytics.error.message}</p>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => void analytics.refetch()}>Retry metrics</Button>
+          </div>
+        ) : metrics.length ? (
+          metrics.map(metric => <MetricCard key={metric.label} {...metric} />)
+        ) : (
+          <div className="surface-card col-span-full rounded-[1.35rem] p-5 text-sm text-muted-foreground">
+            Overview metrics are not available yet.
+          </div>
+        )}
+      </div>
+      <div className="mt-5 grid gap-5 xl:grid-cols-[1.25fr_.75fr]">
         <div className="surface-card rounded-[1.55rem] p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -1044,13 +1050,7 @@ function LiveQueue({ businessId }: { businessId: string }) {
               New entries will animate here from the real customer flow as soon
               as they join.
             </p>
-            <Button
-              variant="outline"
-              className="mt-6"
-              onClick={() => window.location.assign("/")}
-            >
-              Open customer view
-            </Button>
+            <Button asChild variant="outline" className="mt-6"><Link href="/">Open customer view</Link></Button>
           </div>
         )}
       </div>
@@ -1107,9 +1107,9 @@ function Resources({ businessId }: { businessId: string }) {
         action={
           <Button
             variant="outline"
-            onClick={() => window.location.assign("/merchant/services")}
+            asChild
           >
-            Manage services
+            <Link href={merchantSectionHref("services", businessId)}>Manage services</Link>
           </Button>
         }
       />
@@ -1285,10 +1285,12 @@ function Resources({ businessId }: { businessId: string }) {
             </p>
             <Button
               className="mt-5 w-full"
-              onClick={() => window.location.assign("/merchant/services")}
+              asChild
             >
+              <Link href={merchantSectionHref("services", businessId)}>
               Configure service & publish slot
               <ChevronRight className="h-4 w-4" />
+              </Link>
             </Button>
           </div>
         </div>

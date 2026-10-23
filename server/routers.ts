@@ -113,7 +113,7 @@ async function publishWaitTimeUpdates(businessId: string, previousPositions?: Ma
   const entries = await db.listLiveQueue(businessId);
   await Promise.all(entries.map(async ({ entry }) => {
     const snapshot = await getQueueSnapshot(entry.id);
-    emitMerchantEvent(event("wait-time:updated", businessId, { snapshot }));
+    await emitMerchantEvent(event("wait-time:updated", businessId, { snapshot }));
     emitUserEvent(entry.customerId, event("wait-time:updated", businessId, { snapshot }));
     const previousPosition = previousPositions?.get(entry.customerId);
     if (previousPositions && previousPosition !== undefined && previousPosition !== snapshot.position && snapshot.status === "waiting") {
@@ -141,7 +141,7 @@ export const appRouter = router({
     get: publicProcedure.input(z.object({ businessId: z.string() })).query(async ({ input }) => {
       const business = await db.getBusinessById(input.businessId);
       if (!business || business.isActive !== "active") throw new TRPCError({ code: "NOT_FOUND", message: "Business not found." });
-      const [resources, schedules, services, assignments] = await Promise.all([db.listBusinessResources(input.businessId), db.listBusinessSchedules(input.businessId), db.listBusinessServices(input.businessId), db.listResourceServiceLinks(input.businessId)]);
+      const [resources, schedules, services, assignments] = await Promise.all([db.listBusinessResources(input.businessId), db.listBusinessSchedules(input.businessId), db.listBusinessServices(input.businessId), db.listPublicResourceServiceLinks(input.businessId)]);
       return { business, resources, schedules, services, assignments };
     }),
     create: protectedProcedure.input(businessInput).mutation(async ({ ctx, input }) => {
@@ -172,16 +172,19 @@ export const appRouter = router({
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       const resource = await db.createResource({ businessId: input.businessId, ...input.resource });
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: resource.id, eventType: "RESOURCE_CREATED" });
-      emitMerchantEvent(event("resource:updated", input.businessId, { resource }));
+      await emitMerchantEvent(event("resource:updated", input.businessId, { resource }));
+      if (resource.isPublic === "yes") emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
       return resource;
     }),
     update: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string(), changes: resourceInput.partial().extend({ status: z.enum(["available", "busy", "offline", "maintenance"]).optional() }) })).mutation(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
-      await getOwnedResource(input.businessId, input.resourceId);
+      const previousResource = await getOwnedResource(input.businessId, input.resourceId);
       const resource = await db.updateResource(input.resourceId, input.changes);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, eventType: "RESOURCE_STATUS_CHANGED", metadata: { status: resource?.status } });
-      emitMerchantEvent(event("resource:updated", input.businessId, { resource }));
-      emitPublicBusinessEvent(event("resource:updated", input.businessId, { resource }));
+      await emitMerchantEvent(event("resource:updated", input.businessId, { resource }));
+      if (resource && (previousResource.isPublic === "yes" || resource.isPublic === "yes")) {
+        emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
+      }
       await publishWaitTimeUpdates(input.businessId);
       return resource;
     }),
@@ -196,17 +199,19 @@ export const appRouter = router({
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       const service = await db.createService({ businessId: input.businessId, ...input.service });
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, eventType: "SERVICE_CREATED", metadata: { serviceId: service.id } });
-      emitMerchantEvent(event("resource:updated", input.businessId, { service }));
-      emitPublicBusinessEvent(event("resource:updated", input.businessId, { service }));
+      await emitMerchantEvent(event("resource:updated", input.businessId, { service }));
+      if (service.status === "active") emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "service" }));
       return service;
     }),
     update: protectedProcedure.input(z.object({ businessId: z.string(), serviceId: z.string(), changes: serviceInput.partial().extend({ status: z.enum(["active", "inactive"]).optional(), priceCents: z.number().int().min(0).max(10_000_000).nullable().optional() }) })).mutation(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
-      await getOwnedService(input.businessId, input.serviceId, true);
+      const previousService = await getOwnedService(input.businessId, input.serviceId, true);
       const service = await db.updateService(input.serviceId, input.changes);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, eventType: "SERVICE_UPDATED", metadata: { serviceId: input.serviceId, status: service?.status } });
-      emitMerchantEvent(event("resource:updated", input.businessId, { service }));
-      emitPublicBusinessEvent(event("resource:updated", input.businessId, { service }));
+      await emitMerchantEvent(event("resource:updated", input.businessId, { service }));
+      if (service && (previousService.status === "active" || service.status === "active")) {
+        emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "service" }));
+      }
       return service;
     }),
     assignResource: protectedProcedure.input(z.object({ businessId: z.string(), serviceId: z.string(), resourceId: z.string() })).mutation(async ({ ctx, input }) => {
@@ -214,6 +219,7 @@ export const appRouter = router({
       await Promise.all([getOwnedService(input.businessId, input.serviceId, true), getOwnedResource(input.businessId, input.resourceId)]);
       const assignment = await db.assignServiceToResource(input.resourceId, input.serviceId);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, eventType: "SERVICE_ASSIGNED_TO_RESOURCE", metadata: { serviceId: input.serviceId } });
+      emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "service" }));
       return assignment;
     }),
   }),
@@ -230,6 +236,7 @@ export const appRouter = router({
       }
       await db.createSchedule(input);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, eventType: "SCHEDULE_CREATED" });
+      emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
       return { success: true };
     }),
   }),
@@ -244,6 +251,7 @@ export const appRouter = router({
       if (input.endsAt <= input.startsAt) throw new TRPCError({ code: "BAD_REQUEST", message: "Slot end time must be after its start time." });
       const slot = await db.createSlot(input);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, eventType: "SLOT_CREATED", metadata: { slotId: slot.id } });
+      if (slot.status === "available") emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
       return slot;
     }),
   }),
@@ -263,7 +271,7 @@ export const appRouter = router({
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, bookingId: booking.id, eventType: "BOOKING_CREATED" });
       await publishNotification({ userId: ctx.user.id, businessId: input.businessId, type: "booking_confirmed", title: "Booking confirmed", message: `Your booking with ${business.name} is confirmed.`, metadata: { bookingId: booking.id } });
       await publishBusinessNotification({ businessId: input.businessId, type: "booking_received", title: "New booking received", message: "A customer created a confirmed booking.", metadata: { bookingId: booking.id } });
-      emitMerchantEvent(event("booking:created", input.businessId, { booking }));
+      await emitMerchantEvent(event("booking:created", input.businessId, { booking }));
       return booking;
     }),
     mine: protectedProcedure.query(({ ctx }) => db.listCustomerBookings(ctx.user.id)),
@@ -277,7 +285,7 @@ export const appRouter = router({
       if (!["pending", "confirmed"].includes(existing.booking.status)) throw new TRPCError({ code: "CONFLICT", message: "This booking can no longer be cancelled." });
       const booking = await db.cancelBooking(input.bookingId, ctx.user.id, input.reason);
       await db.createEvent({ businessId: existing.booking.businessId, actorId: ctx.user.id, resourceId: existing.booking.resourceId, bookingId: input.bookingId, eventType: "BOOKING_CANCELLED" });
-      emitMerchantEvent(event("booking:updated", existing.booking.businessId, { booking }));
+      await emitMerchantEvent(event("booking:updated", existing.booking.businessId, { booking }));
       return booking;
     }),
   }),
@@ -290,7 +298,7 @@ export const appRouter = router({
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       await db.updateBusinessQueuePriorities(input.businessId, input.priorities);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, eventType: "QUEUE_PRIORITY_LEVELS_UPDATED", metadata: { priorities: input.priorities } });
-      emitMerchantEvent(event("resource:updated", input.businessId, { priorityOptions: input.priorities }));
+      await emitMerchantEvent(event("resource:updated", input.businessId, { priorityOptions: input.priorities }));
       return input.priorities;
     }),
     setPriority: protectedProcedure.input(z.object({ queueEntryId: z.string(), priorityId: z.string(), reason: z.string().trim().max(300).optional() })).mutation(async ({ ctx, input }) => {
@@ -310,7 +318,7 @@ export const appRouter = router({
       await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, queueEntryId: entry.id, eventType: "QUEUE_PRIORITY_CHANGED", metadata: { oldPriority, newPriority: selected, reason: input.reason || null } });
       await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: "queue_priority_changed", title: "Your queue priority changed", message: `Your entry is now marked ${selected.label}.`, metadata: { queueEntryId: entry.id, oldPriority, newPriority: selected, reason: input.reason || null } });
       const snapshot = await getQueueSnapshot(entry.id);
-      emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
+      await emitMerchantEvent(event("queue:updated", entry.businessId, { queueEntry, snapshot }));
       emitUserEvent(entry.customerId, event("queue:updated", entry.businessId, { queueEntry, snapshot }));
       await publishWaitTimeUpdates(entry.businessId, previousPositions);
       return { queueEntry, snapshot };
@@ -346,7 +354,7 @@ export const appRouter = router({
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, bookingId: input.bookingId, queueEntryId: queueEntry.id, eventType: "QUEUE_JOINED" });
       await publishNotification({ userId: ctx.user.id, businessId: input.businessId, type: "queue_joined", title: "You joined the queue", message: "Your live queue position is now available.", metadata: { queueEntryId: queueEntry.id } });
       await publishBusinessNotification({ businessId: input.businessId, type: "queue_joined", title: "Customer joined the live queue", message: "A customer is waiting for service.", metadata: { queueEntryId: queueEntry.id } });
-      emitMerchantEvent(event("queue:joined", input.businessId, { queueEntry, snapshot }));
+      await emitMerchantEvent(event("queue:joined", input.businessId, { queueEntry, snapshot }));
       emitUserEvent(ctx.user.id, event("queue:updated", input.businessId, { queueEntry, snapshot }));
       await publishWaitTimeUpdates(input.businessId);
       return { queueEntry, snapshot };
@@ -355,6 +363,7 @@ export const appRouter = router({
       const entry = await db.getActiveCustomerQueue(input.businessId, ctx.user.id) ?? await db.getLatestCustomerQueue(input.businessId, ctx.user.id);
       return entry ? getQueueSnapshot(entry.id) : null;
     }),
+    historyMine: protectedProcedure.query(({ ctx }) => db.listCustomerQueueHistory(ctx.user.id)),
     listLive: protectedProcedure.input(z.object({ businessId: z.string() })).query(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       return db.listLiveQueue(input.businessId);
@@ -404,7 +413,7 @@ export const appRouter = router({
       const notificationText = destination === "called" ? "It is your turn. Please proceed to the service area." : destination === "in_service" ? "Your service has started." : destination === "completed" ? "Your service is complete. Thank you for visiting." : destination === "no_show" ? "Your queue entry was marked as no-show." : "Your queue entry was cancelled.";
       await publishNotification({ userId: entry.customerId, businessId: entry.businessId, type: `queue_${destination}`, title: destination.replace("_", " "), message: notificationText, metadata: { queueEntryId: entry.id } });
       const eventName: RealtimeEventName = destination === "called" ? "queue:called" : destination === "in_service" ? "queue:started" : destination === "completed" ? "queue:completed" : destination === "no_show" ? "queue:no-show" : "queue:cancelled";
-      emitMerchantEvent(event(eventName, entry.businessId, { queueEntry, snapshot }));
+      await emitMerchantEvent(event(eventName, entry.businessId, { queueEntry, snapshot }));
       emitUserEvent(entry.customerId, event(eventName, entry.businessId, { queueEntry, snapshot }));
       await publishWaitTimeUpdates(entry.businessId);
       return { queueEntry, snapshot };
@@ -417,7 +426,7 @@ export const appRouter = router({
       if (!queueEntry) throw new TRPCError({ code: "CONFLICT", message: "This queue entry changed before it could be cancelled. Please refresh and try again." });
       await db.createEvent({ businessId: entry.businessId, actorId: ctx.user.id, resourceId: entry.resourceId ?? undefined, bookingId: entry.bookingId ?? undefined, queueEntryId: entry.id, eventType: "QUEUE_CANCELLED" });
       await publishBusinessNotification({ businessId: entry.businessId, type: "queue_cancelled", title: "Customer left the live queue", message: "A customer cancelled their active queue entry.", metadata: { queueEntryId: entry.id } });
-      emitMerchantEvent(event("queue:cancelled", entry.businessId, { queueEntry, snapshot: null }));
+      await emitMerchantEvent(event("queue:cancelled", entry.businessId, { queueEntry, snapshot: null }));
       emitUserEvent(ctx.user.id, event("queue:cancelled", entry.businessId, { queueEntry, snapshot: null }));
       await publishWaitTimeUpdates(entry.businessId);
       return { queueEntry };

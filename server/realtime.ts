@@ -1,10 +1,38 @@
 import type { Server as HttpServer } from "http";
-import { Server, type Socket } from "socket.io";
-import { getMember } from "./db";
+import { Server, type DefaultEventsMap, type RemoteSocket, type Socket } from "socket.io";
+import { z } from "zod";
+import { getBusinessById, getMember } from "./db";
 import { sdk } from "./_core/sdk";
 import type { RealtimeEvent } from "../shared/types";
 
 let io: Server | null = null;
+
+const businessIdInput = z.string().min(1).max(36).regex(/^[A-Za-z0-9_-]+$/);
+const publicCatalogEventInput = z.object({
+  event: z.literal("resource:updated"),
+  businessId: businessIdInput,
+  payload: z.object({ catalog: z.enum(["resource", "service"]) }).strict(),
+  emittedAt: z.string().datetime(),
+}).strict();
+const realtimeEnvelopeInput = z.object({
+  event: z.enum(["queue:joined", "queue:updated", "queue:called", "queue:started", "queue:completed", "queue:no-show", "queue:cancelled", "booking:created", "booking:updated", "resource:updated", "wait-time:updated", "notification:created"]),
+  businessId: businessIdInput,
+  emittedAt: z.string().datetime(),
+});
+
+function isAllowedSocketOrigin(origin: string | undefined, host: string | undefined) {
+  if (!origin) return true; // Native clients have no Origin header; private rooms still require auth.
+  try {
+    if (new URL(origin).host.toLowerCase() === host?.toLowerCase()) return true;
+  } catch {
+    return false;
+  }
+  const configuredOrigins = (process.env.SOCKET_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map(value => value.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  return configuredOrigins.includes(origin.replace(/\/$/, ""));
+}
 
 function merchantRoom(businessId: string) {
   return `merchant:${businessId}`;
@@ -27,7 +55,11 @@ async function authenticateSocket(socket: Socket) {
 }
 
 export function registerRealtimeGateway(server: HttpServer) {
-  io = new Server(server, { path: "/api/socket.io", cors: { origin: true, credentials: true } });
+  io = new Server(server, {
+    path: "/api/socket.io",
+    cors: { origin: (origin, callback) => callback(null, isAllowedSocketOrigin(origin, undefined)), credentials: true },
+    allowRequest: (request, callback) => callback(null, isAllowedSocketOrigin(request.headers.origin, request.headers.host)),
+  });
   io.use(async (socket, next) => {
     const user = await authenticateSocket(socket);
     socket.data.user = user;
@@ -35,27 +67,105 @@ export function registerRealtimeGateway(server: HttpServer) {
   });
   io.on("connection", socket => {
     const user = socket.data.user as { id: number } | null;
-    if (user) socket.join(userRoom(user.id));
-    socket.on("subscribe:merchant", async ({ businessId }: { businessId: string }) => {
-      if (!user) return;
-      const member = await getMember(businessId, user.id);
-      if (member) socket.join(merchantRoom(businessId));
+    if (user && Number.isSafeInteger(user.id) && user.id > 0) socket.join(userRoom(user.id));
+    socket.on("subscribe:merchant", async (request: unknown, acknowledge?: (result: { ok: boolean }) => void) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => undefined;
+      const parsed = z.object({ businessId: businessIdInput }).safeParse(request);
+      if (!user || !parsed.success) { respond({ ok: false }); return; }
+      try {
+        const member = await getMember(parsed.data.businessId, user.id);
+        if (member) await socket.join(merchantRoom(parsed.data.businessId));
+        respond({ ok: Boolean(member) });
+      } catch {
+        // A failed membership lookup must never grant access to the room.
+        respond({ ok: false });
+      }
     });
-    socket.on("subscribe:business", ({ businessId }: { businessId: string }) => socket.join(businessRoom(businessId)));
-    socket.on("unsubscribe:merchant", ({ businessId }: { businessId: string }) => socket.leave(merchantRoom(businessId)));
-    socket.on("unsubscribe:business", ({ businessId }: { businessId: string }) => socket.leave(businessRoom(businessId)));
+    socket.on("subscribe:business", async (request: unknown, acknowledge?: (result: { ok: boolean }) => void) => {
+      const respond = typeof acknowledge === "function" ? acknowledge : () => undefined;
+      const parsed = z.object({ businessId: businessIdInput }).safeParse(request);
+      if (!parsed.success) { respond({ ok: false }); return; }
+      try {
+        const business = await getBusinessById(parsed.data.businessId);
+        if (business?.isActive === "active") await socket.join(businessRoom(parsed.data.businessId));
+        respond({ ok: business?.isActive === "active" });
+      } catch {
+        // Public subscriptions are best-effort; lookup failures fail closed.
+        respond({ ok: false });
+      }
+    });
+    socket.on("unsubscribe:merchant", (request: unknown) => {
+      const parsed = z.object({ businessId: businessIdInput }).safeParse(request);
+      if (parsed.success) void socket.leave(merchantRoom(parsed.data.businessId));
+    });
+    socket.on("unsubscribe:business", (request: unknown) => {
+      const parsed = z.object({ businessId: businessIdInput }).safeParse(request);
+      if (parsed.success) void socket.leave(businessRoom(parsed.data.businessId));
+    });
   });
   return io;
 }
 
-export function emitMerchantEvent(event: RealtimeEvent) {
-  io?.to(merchantRoom(event.businessId)).emit(event.event, event);
+export async function closeRealtimeGateway() {
+  const current = io;
+  io = null;
+  if (current) await new Promise<void>(resolve => current.close(() => resolve()));
+}
+
+export async function emitMerchantEvent(event: RealtimeEvent) {
+  const envelope = realtimeEnvelopeInput.safeParse(event);
+  if (!envelope.success) return;
+  const changed = envelope.data.event.startsWith("booking:") ? "bookings" : envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated" ? "queue" : "catalog";
+  const current = io;
+  if (!current) return;
+  const room = merchantRoom(envelope.data.businessId);
+  let connectedSockets: RemoteSocket<DefaultEventsMap, any>[];
+  try {
+    connectedSockets = await current.in(room).fetchSockets();
+  } catch {
+    return; // Membership cannot be verified, so do not deliver the private event.
+  }
+  const recipients: string[] = [];
+  await Promise.all(connectedSockets.map(async socket => {
+    const user = socket.data.user as { id: number } | null;
+    if (!user || !Number.isSafeInteger(user.id) || user.id <= 0) {
+      await socket.leave(room);
+      return;
+    }
+    try {
+      if (await getMember(envelope.data.businessId, user.id)) recipients.push(socket.id);
+      else await socket.leave(room);
+    } catch {
+      await socket.leave(room);
+    }
+  }));
+  if (!recipients.length) return;
+  current.to(recipients).emit(envelope.data.event, {
+    ...envelope.data,
+    payload: { changed },
+  });
 }
 
 export function emitPublicBusinessEvent(event: RealtimeEvent) {
-  io?.to(businessRoom(event.businessId)).emit(event.event, event);
+  // Public rooms receive an invalidation hint only. The public API remains the
+  // source of truth and applies its own active/public filters on refetch.
+  const safeEvent = publicCatalogEventInput.safeParse(event);
+  if (!safeEvent.success) return;
+  io?.to(businessRoom(safeEvent.data.businessId)).emit(safeEvent.data.event, safeEvent.data);
 }
 
 export function emitUserEvent(userId: number, event: RealtimeEvent) {
-  io?.to(userRoom(userId)).emit(event.event, event);
+  if (!Number.isSafeInteger(userId) || userId <= 0) return;
+  const envelope = realtimeEnvelopeInput.safeParse(event);
+  if (!envelope.success) return;
+  if (envelope.data.event === "notification:created") {
+    const payload = event.payload as { notification?: { title?: unknown; message?: unknown } };
+    const title = typeof payload?.notification?.title === "string" ? payload.notification.title.slice(0, 160) : "QueueSync";
+    const message = typeof payload?.notification?.message === "string" ? payload.notification.message.slice(0, 800) : "A QueueSync update is available.";
+    io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { notification: { title, message } } });
+    return;
+  }
+  if (envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated") {
+    io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { changed: "queue" } });
+  }
 }

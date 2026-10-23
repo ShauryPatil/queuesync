@@ -15,6 +15,7 @@ build/
 .env.production.local
 supabase/*.crt
 supabase/*.pem
+desktop/runtime-config.json
 drizzle/pg-generated/
 
 # IDE and editor files

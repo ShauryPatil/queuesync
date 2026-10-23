@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import {
   CalendarClock,
   CircleDot,
@@ -18,6 +18,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { ServiceIntakeEditor } from "@/components/ServiceIntakeEditor";
+import { Brand } from "@/components/CustomerNav";
+import { ThemeControl } from "@/components/ThemeControl";
+import { MerchantSectionNavigation, merchantSections, merchantSectionHref } from "@/components/MerchantSectionNavigation";
 import type { ServiceIntakeField } from "../../../shared/types";
 
 type ServiceForm = {
@@ -38,11 +41,14 @@ const emptyService: ServiceForm = {
 };
 
 export default function MerchantServices() {
-  const { isAuthenticated, loading } = useAuth();
+  const { user, isAuthenticated, loading } = useAuth();
+  const [, setLocation] = useLocation();
   const businesses = trpc.businesses.mine.useQuery(undefined, {
     enabled: isAuthenticated,
   });
-  const [chosenBusiness, setChosenBusiness] = useState<string | null>(null);
+  const [chosenBusiness, setChosenBusiness] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("businessId")
+  );
   const businessId =
     chosenBusiness ?? businesses.data?.[0]?.business.id ?? null;
   const catalog = trpc.services.list.useQuery(
@@ -124,49 +130,68 @@ export default function MerchantServices() {
 
   if (loading || businesses.isLoading)
     return (
-      <div className="grid min-h-screen place-items-center mesh-bg">
+      <div className="grid min-h-screen place-items-center mesh-bg" role="status" aria-live="polite">
         <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        <span className="sr-only">Loading services workspace</span>
       </div>
     );
   if (!isAuthenticated) return <Gate />;
+  if (businesses.isError) return <div className="grid min-h-screen place-items-center mesh-bg p-5"><section role="alert" className="surface-card max-w-md rounded-2xl p-6"><h1 className="text-lg font-bold">Services could not load</h1><p className="mt-2 text-sm text-muted-foreground">{businesses.error.message}</p><Button className="mt-4" onClick={() => void businesses.refetch()}>Try again</Button></section></div>;
   if (!businessId) return <NoBusiness />;
 
   return (
-    <div className="min-h-screen overflow-x-clip bg-background">
-      <header className="border-b bg-background/80 px-4 py-4 backdrop-blur-xl sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-          <div>
-            <p className="section-kicker">Merchant configuration</p>
-            <h1 className="display-font mt-2 text-2xl font-bold tracking-[-.05em]">
-              Services and resource coverage
-            </h1>
+    <div className="queue-stage-color-scope merchant-workspace-layout min-h-screen overflow-x-clip bg-background">
+      <div className="flex min-h-screen">
+        <aside className="merchant-rail hidden w-[17.5rem] shrink-0 border-r p-4 lg:sticky lg:top-0 lg:flex lg:h-screen lg:self-start lg:flex-col lg:overflow-y-auto">
+          <Brand href="/merchant" />
+          <div className="mt-8">
+            <p className="px-3 text-[10px] font-extrabold uppercase tracking-[.16em] text-muted-foreground">Operations console</p>
+            <div className="mt-3"><MerchantSectionNavigation activeSection="services" businessId={businessId} showAdmin={user?.role === "admin"} /></div>
           </div>
-          <Button variant="outline" asChild>
-            <Link href="/merchant">Return to workspace</Link>
-          </Button>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl p-4 sm:p-6 lg:p-8">
+          <div className="surface-card mt-auto rounded-[1.3rem] p-4">
+            <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-muted-foreground">Active business</p>
+            <p className="mt-2 truncate text-sm font-bold">{businesses.data?.find(item => item.business.id === businessId)?.business.name}</p>
+            <select aria-label="Select active business" value={businessId} onChange={event => {
+              const nextBusinessId = event.target.value;
+              setChosenBusiness(nextBusinessId);
+              const url = new URL(window.location.href);
+              url.searchParams.set("businessId", nextBusinessId);
+              window.history.replaceState(null, "", url);
+            }} className="field-polish mt-3 w-full border bg-background px-3 py-2 text-xs font-bold">
+              {businesses.data?.map(({ business }) => <option key={business.id} value={business.id}>{business.name}</option>)}
+            </select>
+            <Button asChild variant="ghost" size="sm" className="mt-3 w-full"><Link href="/">Customer view</Link></Button>
+          </div>
+        </aside>
+        <main className="merchant-content-shell min-w-0 flex-1">
+          <header className="sticky top-0 z-40 border-b bg-background/80 px-4 py-3 backdrop-blur-xl sm:px-6 lg:flex lg:h-[4.5rem] lg:items-center lg:justify-between lg:px-8 lg:py-0">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3 lg:hidden">
+              <Brand href="/merchant" />
+              <Button asChild variant="outline" size="sm"><Link href="/merchant">Overview</Link></Button>
+              <select aria-label="Select merchant section" className="field-polish col-span-2 w-full border bg-card px-3 py-2 text-sm font-bold" value="services" onChange={event => setLocation(merchantSectionHref(event.target.value as typeof merchantSections[number]["id"], businessId))}>
+                {merchantSections.filter(item => item.id !== "admin" || user?.role === "admin").map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+              </select>
+              <ThemeControl className="col-span-2 w-full justify-between" />
+            </div>
+            <div className="hidden lg:block">
+              <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-primary">Merchant workspace</p>
+              <h1 className="mt-0.5 text-sm font-bold">Services and resource coverage</h1>
+            </div>
+            <div className="hidden items-center gap-3 lg:flex">
+              <span className="text-sm font-bold">{user?.name ?? "Merchant"}</span>
+              <ThemeControl />
+              <Button asChild variant="outline" size="sm"><Link href="/merchant">Back to overview</Link></Button>
+            </div>
+          </header>
+          <div className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8">
         <section className="flex flex-col gap-3 rounded-[1.35rem] border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-bold">Active business</p>
+            <p className="font-bold">{businesses.data?.find(item => item.business.id === businessId)?.business.name}</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Services, resource coverage, and slots are isolated to this
               business record.
             </p>
           </div>
-          <select
-            aria-label="Select business for service management"
-            className="field-polish min-w-52 border bg-background px-3 py-2 text-sm font-bold"
-            value={businessId}
-            onChange={event => setChosenBusiness(event.target.value)}
-          >
-            {businesses.data?.map(({ business }) => (
-              <option key={business.id} value={business.id}>
-                {business.name}
-              </option>
-            ))}
-          </select>
         </section>
         <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(20rem,.85fr)]">
           <section className="surface-card rounded-[1.55rem] p-5 sm:p-6">
@@ -184,6 +209,12 @@ export default function MerchantServices() {
             <div className="mt-5 space-y-3">
               {catalog.isLoading ? (
                 <div className="h-32 animate-pulse rounded-xl bg-muted" />
+              ) : catalog.isError ? (
+                <div role="alert" className="rounded-xl border border-destructive/35 bg-destructive/5 p-4">
+                  <p className="text-sm font-bold">Service catalog could not load.</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{catalog.error.message}</p>
+                  <Button className="mt-3" size="sm" variant="outline" onClick={() => void catalog.refetch()}>Retry catalog</Button>
+                </div>
               ) : catalog.data?.services.length ? (
                 catalog.data.services.map(service => (
                   <article
@@ -447,6 +478,7 @@ export default function MerchantServices() {
                 title="Publish service slot"
                 detail="Make a persisted service bookable on an assigned resource."
               />
+              {resources.isError ? <div role="alert" className="mt-4 rounded-xl border border-destructive/35 bg-destructive/5 p-3 text-sm"><p className="font-bold">Resources could not load.</p><p className="mt-1 text-muted-foreground">{resources.error.message}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void resources.refetch()}>Retry resources</Button></div> : null}
               <div className="mt-5 grid gap-3">
                 <ServiceSelect
                   services={catalog.data?.services ?? []}
@@ -509,7 +541,9 @@ export default function MerchantServices() {
             </form>
           </aside>
         </div>
+          </div>
       </main>
+      </div>
     </div>
   );
 }

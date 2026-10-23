@@ -141,13 +141,18 @@ export async function listBusinesses(filters: { category?: string; query?: strin
   const db = await requireDb();
   const conditions = [eq(businesses.isActive, "active")];
   if (filters.category) conditions.push(eq(businesses.category, filters.category));
+  const searchTerm = filters.query?.trim();
+  if (searchTerm) {
+    conditions.push(sql`position(lower(${searchTerm}) in lower(concat_ws(' ', ${businesses.name}, ${businesses.category}, ${businesses.area}, ${businesses.address}))) > 0`);
+  }
   const rows = await db.select({ business: businesses, resourceCount: count(resources.id) }).from(businesses).leftJoin(resources, eq(resources.businessId, businesses.id)).where(and(...conditions)).groupBy(businesses.id).orderBy(asc(businesses.name));
-  const searched = filters.query ? rows.filter(row => `${row.business.name} ${row.business.category} ${row.business.area ?? ""}`.toLowerCase().includes(filters.query!.toLowerCase())) : rows;
-  const openRows = filters.openNow ? await db.select({ businessId: resourceSchedules.businessId, dayOfWeek: resourceSchedules.dayOfWeek, opensAt: resourceSchedules.opensAt, closesAt: resourceSchedules.closesAt, isOpen: resourceSchedules.isOpen, timezone: businesses.timezone }).from(resourceSchedules).innerJoin(businesses, eq(businesses.id, resourceSchedules.businessId)) : [];
+  const candidateIds = rows.map(row => row.business.id);
+  const openRows = filters.openNow && candidateIds.length ? await db.select({ businessId: resourceSchedules.businessId, dayOfWeek: resourceSchedules.dayOfWeek, opensAt: resourceSchedules.opensAt, closesAt: resourceSchedules.closesAt, isOpen: resourceSchedules.isOpen, timezone: businesses.timezone }).from(resourceSchedules).innerJoin(businesses, eq(businesses.id, resourceSchedules.businessId)).where(inArray(resourceSchedules.businessId, candidateIds)) : [];
   const openBusinessIds = new Set(openRows.filter(scheduleIsOpenNow).map(row => row.businessId));
-  const timeFiltered = filters.openNow ? searched.filter(row => openBusinessIds.has(row.business.id)) : searched;
+  const timeFiltered = filters.openNow ? rows.filter(row => openBusinessIds.has(row.business.id)) : rows;
   if (!filters.availableOnly) return timeFiltered;
-  const availability = await db.select({ businessId: resources.businessId, available: count(resources.id) }).from(resources).where(eq(resources.status, "available")).groupBy(resources.businessId);
+  if (!timeFiltered.length) return [];
+  const availability = await db.select({ businessId: resources.businessId, available: count(resources.id) }).from(resources).where(and(eq(resources.status, "available"), inArray(resources.businessId, timeFiltered.map(row => row.business.id)))).groupBy(resources.businessId);
   const availableIds = new Set(availability.filter(row => Number(row.available) > 0).map(row => row.businessId));
   return timeFiltered.filter(row => availableIds.has(row.business.id));
 }
@@ -172,6 +177,16 @@ export async function getBusinessService(businessId: string, serviceId: string, 
 export async function listResourceServiceLinks(businessId: string) {
   const db = await requireDb();
   return db.select({ link: resourceServices, resource: resources, service: services }).from(resourceServices).innerJoin(resources, eq(resources.id, resourceServices.resourceId)).innerJoin(services, eq(services.id, resourceServices.serviceId)).where(eq(resources.businessId, businessId)).orderBy(asc(services.name), asc(resources.name));
+}
+
+export async function listPublicResourceServiceLinks(businessId: string) {
+  const db = await requireDb();
+  return db.select({ link: resourceServices, resource: resources, service: services })
+    .from(resourceServices)
+    .innerJoin(resources, eq(resources.id, resourceServices.resourceId))
+    .innerJoin(services, eq(services.id, resourceServices.serviceId))
+    .where(and(eq(resources.businessId, businessId), eq(resources.isPublic, "yes"), eq(services.status, "active")))
+    .orderBy(asc(services.name), asc(resources.name));
 }
 
 export async function isResourceAssignedToService(resourceId: string, serviceId: string) {
@@ -365,6 +380,18 @@ export async function getLatestCustomerQueue(businessId: string, customerId: num
   return (await db.select().from(queueEntries).where(and(eq(queueEntries.businessId, businessId), eq(queueEntries.customerId, customerId))).orderBy(desc(queueEntries.joinedAt), desc(queueEntries.id)).limit(1))[0];
 }
 
+export async function listCustomerQueueHistory(customerId: number) {
+  const db = await requireDb();
+  return db.select({ entry: queueEntries, business: businesses, service: services, resource: resources })
+    .from(queueEntries)
+    .innerJoin(businesses, eq(businesses.id, queueEntries.businessId))
+    .leftJoin(services, eq(services.id, queueEntries.serviceId))
+    .leftJoin(resources, eq(resources.id, queueEntries.resourceId))
+    .where(eq(queueEntries.customerId, customerId))
+    .orderBy(desc(queueEntries.joinedAt), desc(queueEntries.id))
+    .limit(50);
+}
+
 export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; intakeResponses?: Record<string, string | boolean>; priorityLabel?: string; priorityWeight?: number }) {
   const db = await requireDb();
   const queueEntryId = nanoid(20);
@@ -498,17 +525,26 @@ export async function listEventLogs(businessId: string, limit = 80) {
 
 export async function getAnalytics(businessId: string, from: Date, to: Date) {
   const db = await requireDb();
-  const bookingSummary = (await db.select({ total: count(bookings.id), confirmed: sql<number>`SUM(CASE WHEN ${bookings.status} = 'confirmed' THEN 1 ELSE 0 END)`, completed: sql<number>`SUM(CASE WHEN ${bookings.status} = 'completed' THEN 1 ELSE 0 END)`, cancelled: sql<number>`SUM(CASE WHEN ${bookings.status} = 'cancelled' THEN 1 ELSE 0 END)`, noShows: sql<number>`SUM(CASE WHEN ${bookings.status} = 'no_show' THEN 1 ELSE 0 END)` }).from(bookings).where(and(eq(bookings.businessId, businessId), gte(bookings.createdAt, from), lte(bookings.createdAt, to))))[0];
-  const queueSummary = (await db.select({ averageWait: sql<number | null>`AVG(CASE WHEN ${queueEntries.calledAt} IS NOT NULL THEN TIMESTAMPDIFF(MINUTE, ${queueEntries.joinedAt}, ${queueEntries.calledAt}) END)`, volume: count(queueEntries.id), noShows: sql<number>`SUM(CASE WHEN ${queueEntries.status} = 'no_show' THEN 1 ELSE 0 END)` }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), gte(queueEntries.joinedAt, from), lte(queueEntries.joinedAt, to))))[0];
-  const serviceSummary = (await db.select({ averageDuration: avg(serviceSessions.durationMinutes), completed: count(serviceSessions.id), totalDuration: sql<number>`COALESCE(SUM(${serviceSessions.durationMinutes}), 0)` }).from(serviceSessions).where(and(eq(serviceSessions.businessId, businessId), gte(serviceSessions.startedAt, from), lte(serviceSessions.startedAt, to), sql`${serviceSessions.completedAt} IS NOT NULL`)))[0];
-  const resourceCount = (await db.select({ total: count(resources.id) }).from(resources).where(eq(resources.businessId, businessId)))[0];
+  const queueHour = sql<number>`EXTRACT(HOUR FROM (${queueEntries.joinedAt} AT TIME ZONE 'UTC'))`;
+  const bookingDay = sql<string>`TO_CHAR(${bookings.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`;
+  const [bookingSummaryRows, queueSummaryRows, serviceSummaryRows, resourceCountRows, queueByHourRows, bookingsByDayRows, currentQueueRows] = await Promise.all([
+    db.select({ total: count(bookings.id), confirmed: sql<number>`SUM(CASE WHEN ${bookings.status} = 'confirmed' THEN 1 ELSE 0 END)`, completed: sql<number>`SUM(CASE WHEN ${bookings.status} = 'completed' THEN 1 ELSE 0 END)`, cancelled: sql<number>`SUM(CASE WHEN ${bookings.status} = 'cancelled' THEN 1 ELSE 0 END)`, noShows: sql<number>`SUM(CASE WHEN ${bookings.status} = 'no_show' THEN 1 ELSE 0 END)` }).from(bookings).where(and(eq(bookings.businessId, businessId), gte(bookings.createdAt, from), lte(bookings.createdAt, to))),
+    db.select({ averageWait: sql<number | null>`AVG(CASE WHEN ${queueEntries.calledAt} IS NOT NULL THEN EXTRACT(EPOCH FROM (${queueEntries.calledAt} - ${queueEntries.joinedAt})) / 60 END)`, volume: count(queueEntries.id), noShows: sql<number>`SUM(CASE WHEN ${queueEntries.status} = 'no_show' THEN 1 ELSE 0 END)` }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), gte(queueEntries.joinedAt, from), lte(queueEntries.joinedAt, to))),
+    db.select({ averageDuration: avg(serviceSessions.durationMinutes), completed: count(serviceSessions.id), totalDuration: sql<number>`COALESCE(SUM(${serviceSessions.durationMinutes}), 0)` }).from(serviceSessions).where(and(eq(serviceSessions.businessId, businessId), gte(serviceSessions.startedAt, from), lte(serviceSessions.startedAt, to), sql`${serviceSessions.completedAt} IS NOT NULL`)),
+    db.select({ total: count(resources.id) }).from(resources).where(eq(resources.businessId, businessId)),
+    db.select({ hour: queueHour, volume: count(queueEntries.id) }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), gte(queueEntries.joinedAt, from), lte(queueEntries.joinedAt, to))).groupBy(queueHour).orderBy(queueHour),
+    db.select({ day: bookingDay, volume: count(bookings.id) }).from(bookings).where(and(eq(bookings.businessId, businessId), gte(bookings.createdAt, from), lte(bookings.createdAt, to))).groupBy(bookingDay).orderBy(bookingDay),
+    db.select({ total: count(queueEntries.id) }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))),
+  ]);
+  const bookingSummary = bookingSummaryRows[0];
+  const queueSummary = queueSummaryRows[0];
+  const serviceSummary = serviceSummaryRows[0];
+  const resourceCount = resourceCountRows[0];
   const totalResources = Number(resourceCount?.total ?? 0);
   const utilization = calculateResourceUtilization(Number(serviceSummary?.totalDuration ?? 0), totalResources, from, to);
-  const queueRows = await db.select({ joinedAt: queueEntries.joinedAt }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), gte(queueEntries.joinedAt, from), lte(queueEntries.joinedAt, to)));
-  const bookingRows = await db.select({ createdAt: bookings.createdAt }).from(bookings).where(and(eq(bookings.businessId, businessId), gte(bookings.createdAt, from), lte(bookings.createdAt, to)));
-  const queueByHour = Array.from(queueRows.reduce((volumes, row) => { const hour = row.joinedAt.getUTCHours(); volumes.set(hour, (volumes.get(hour) ?? 0) + 1); return volumes; }, new Map<number, number>()).entries()).sort(([left], [right]) => left - right).map(([hour, volume]) => ({ hour, volume }));
-  const bookingsByDay = Array.from(bookingRows.reduce((volumes, row) => { const day = row.createdAt.toISOString().slice(0, 10); volumes.set(day, (volumes.get(day) ?? 0) + 1); return volumes; }, new Map<string, number>()).entries()).sort(([left], [right]) => left.localeCompare(right)).map(([day, volume]) => ({ day, volume }));
-  return { totalBookings: Number(bookingSummary?.total ?? 0), confirmedBookings: Number(bookingSummary?.confirmed ?? 0), completedServices: Number(serviceSummary?.completed ?? 0), cancelledBookings: Number(bookingSummary?.cancelled ?? 0), noShows: Number(queueSummary?.noShows ?? bookingSummary?.noShows ?? 0), averageWaitMinutes: roundedMetric(queueSummary?.averageWait), averageServiceDurationMinutes: roundedMetric(serviceSummary?.averageDuration), currentQueueLength: (await db.select({ total: count(queueEntries.id) }).from(queueEntries).where(and(eq(queueEntries.businessId, businessId), inArray(queueEntries.status, ["waiting", "called", "in_service"]))))[0]?.total ?? 0, resourceUtilizationPercent: utilization, queueByHour, bookingsByDay };
+  const queueByHour = queueByHourRows.map(row => ({ hour: Number(row.hour), volume: Number(row.volume) }));
+  const bookingsByDay = bookingsByDayRows.map(row => ({ day: row.day, volume: Number(row.volume) }));
+  return { totalBookings: Number(bookingSummary?.total ?? 0), confirmedBookings: Number(bookingSummary?.confirmed ?? 0), completedServices: Number(serviceSummary?.completed ?? 0), cancelledBookings: Number(bookingSummary?.cancelled ?? 0), noShows: Number(queueSummary?.noShows ?? bookingSummary?.noShows ?? 0), averageWaitMinutes: roundedMetric(queueSummary?.averageWait), averageServiceDurationMinutes: roundedMetric(serviceSummary?.averageDuration), currentQueueLength: Number(currentQueueRows[0]?.total ?? 0), resourceUtilizationPercent: utilization, queueByHour, bookingsByDay };
 }
 
 export async function getPlatformStatistics() {

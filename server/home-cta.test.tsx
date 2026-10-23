@@ -1,8 +1,6 @@
 /** @vitest-environment jsdom */
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -17,14 +15,13 @@ import Home from "../client/src/pages/Home";
 describe("QueueSync homepage calls to action", () => {
   afterEach(() => cleanup());
 
-  it("scrolls to discovery from the Explore action and provides a merchant workspace route", async () => {
+  it("scrolls to discovery from the booking action and provides a merchant workspace route", async () => {
     const user = userEvent.setup();
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     render(<Home />);
-    await user.click(screen.getByRole("button", { name: /Explore businesses/i }));
+    await user.click(screen.getByRole("button", { name: /Book a Service/i }));
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
-    expect(screen.getByRole("button", { name: /Run your operations/i })).toBeTruthy();
-    expect(readFileSync(resolve(import.meta.dirname, "../client/src/pages/Home.tsx"), "utf8")).toContain('window.location.assign("/merchant")');
+    expect(screen.getByRole("link", { name: /For Businesses/i }).getAttribute("href")).toBe("/merchant");
   });
 });

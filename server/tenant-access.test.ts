@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./db", () => ({
   getMember: vi.fn(),
+  getBusinessById: vi.fn(),
   listBusinessResources: vi.fn(),
+  listBusinessSchedules: vi.fn(),
+  listBusinessServices: vi.fn(),
+  listPublicResourceServiceLinks: vi.fn(),
+  listCustomerQueueHistory: vi.fn(),
 }));
 
 import * as db from "./db";
@@ -31,5 +36,24 @@ describe("QueueSync tenant isolation", () => {
     vi.mocked(db.listBusinessResources).mockResolvedValue([]);
     const caller = appRouter.createCaller(context(7));
     await expect(caller.resources.list({ businessId: "owned-business" })).resolves.toEqual([]);
+  });
+
+  it("scopes queue history to the authenticated customer", async () => {
+    vi.mocked(db.listCustomerQueueHistory).mockResolvedValue([]);
+    const caller = appRouter.createCaller(context(7, "customer"));
+    await expect(caller.queue.historyMine()).resolves.toEqual([]);
+    expect(db.listCustomerQueueHistory).toHaveBeenCalledWith(7);
+  });
+
+  it("loads customer-facing business assignments through the public-only catalog query", async () => {
+    vi.mocked(db.getBusinessById).mockResolvedValue({ id: "business-1", isActive: "active" } as never);
+    vi.mocked(db.listBusinessResources).mockResolvedValue([]);
+    vi.mocked(db.listBusinessSchedules).mockResolvedValue([]);
+    vi.mocked(db.listBusinessServices).mockResolvedValue([]);
+    vi.mocked(db.listPublicResourceServiceLinks).mockResolvedValue([]);
+    const caller = appRouter.createCaller(context(7, "customer"));
+
+    await expect(caller.businesses.get({ businessId: "business-1" })).resolves.toMatchObject({ business: { id: "business-1" }, assignments: [] });
+    expect(db.listPublicResourceServiceLinks).toHaveBeenCalledWith("business-1");
   });
 });

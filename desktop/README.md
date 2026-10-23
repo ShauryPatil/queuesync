@@ -1,7 +1,20 @@
 # QueueSync Merchant Desktop
 
-The Electron desktop app opens the same merchant workspace and connects to the same QueueSync backend and database as the web application. It is intended for merchants to keep open during operating hours.
+The desktop app opens QueueSync's existing merchant web experience in an Electron window. It uses the same authenticated backend and persisted business records; it does not maintain a separate operational database. Booking, queue, resource, service, notification, and analytics behavior remains in the shared web application.
 
-Run `pnpm desktop:dev` while the QueueSync development server is available. For a packaged desktop build, set `QUEUESYNC_WEB_URL` to the deployed QueueSync merchant URL and run `pnpm desktop:build`. The generated Windows installer is placed under `release/`.
+## Development
 
-Native alerts are triggered by booking and queue notifications received through the authenticated real-time connection.
+Run `npm run desktop:dev`. This starts the existing development server and opens its `/merchant` route in Electron. The backend, Supabase configuration, and authentication environment variables must be configured as for the web app.
+
+## Windows installer
+
+Set `QUEUESYNC_WEB_URL` to the deployed merchant route, including `/merchant`, then run `npm run desktop:build`. Example in PowerShell:
+
+```powershell
+$env:QUEUESYNC_WEB_URL = "https://your-deployment.example/merchant"
+npm run desktop:build
+```
+
+The build embeds only this public web URL in an ignored `desktop/runtime-config.json` file. It does not embed Supabase keys, database credentials, or other secrets. The generated NSIS installer is placed under `release/`.
+
+The window keeps context isolation, renderer sandboxing, web security, and Node integration disabled. Only validated notification and retry actions are exposed through the preload bridge. If the remote app cannot be reached, QueueSync shows a retry screen; it does not queue local changes or treat cached state as confirmed.

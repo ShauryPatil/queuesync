@@ -5,10 +5,22 @@ const styles = readFileSync(new URL("../client/src/index.css", import.meta.url),
 const themeContext = readFileSync(new URL("../client/src/contexts/ThemeContext.tsx", import.meta.url), "utf8");
 
 describe("QueueSync theme consistency", () => {
-  it("enforces a dark-only theme with semantic system activation", () => {
-    expect(themeContext).toContain('theme: "dark"');
-    expect(themeContext).toContain('root.classList.add("dark")');
-    expect(themeContext).not.toContain('get("theme")');
+  it("shares a persistent light, dark, and system preference across customer and merchant routes", () => {
+    expect(themeContext).toContain('"queuesync-theme"');
+    expect(themeContext).toContain('theme === "system" ? system : theme');
+    expect(themeContext).toContain('root.classList.toggle("dark"');
+    expect(styles).toContain(".customer-layout:not(.customer-layout-landing) { color: var(--foreground); background: var(--background); }");
+    expect(styles).toContain(".customer-layout:not(.customer-layout-landing)");
+    expect(styles).toContain("--primary: #6842e8");
+    expect(styles).toContain(".customer-layout:not(.customer-layout-landing) .section-kicker");
+    expect(styles).toContain(".dark .home-redesign .journey-node");
+    expect(styles).toContain(".customer-layout-landing > .site-nav { color: var(--foreground); color-scheme: inherit;");
+    expect(styles).toContain("--qs-gradient");
+  });
+
+  it("uses semantic foregrounds for light landing cards and their muted descriptions", () => {
+    expect(styles).toContain(".surface-card { color: var(--card-foreground); }");
+    expect(styles).toContain(".home-redesign .hero-stage .surface-card .text-muted-foreground");
   });
 
   it("defines dark operational materials for public, customer, and merchant custom surfaces", () => {

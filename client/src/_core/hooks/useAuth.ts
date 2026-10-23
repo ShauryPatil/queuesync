@@ -16,6 +16,7 @@ export function useAuth(options?: UseAuthOptions) {
 
   const meQuery = trpc.auth.me.useQuery(undefined, {
     retry: false,
+    staleTime: 10_000,
     refetchOnWindowFocus: false,
   });
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>QueueSync Merchant Operations</title>
+    <style>
+      :root { color-scheme: dark; font-family: "Segoe UI", sans-serif; background: #171029; color: #f8f5ff; }
+      body { min-height: 100vh; margin: 0; display: grid; place-items: center; background: radial-gradient(circle at 75% 15%, #493177, transparent 32rem), #171029; }
+      main { width: min(28rem, calc(100% - 3rem)); padding: 2.5rem; border: 1px solid #ffffff24; border-radius: 1.5rem; background: #251a40e8; box-shadow: 0 2rem 5rem #09061588; }
+      .brand { font-weight: 750; letter-spacing: -.04em; font-size: 1.15rem; }
+      .brand span { color: #b999ff; }
+      h1 { margin: 2.5rem 0 .75rem; font-size: 1.8rem; letter-spacing: -.04em; }
+      p { color: #d5cde6; line-height: 1.65; }
+      button { margin-top: 1rem; border: 0; border-radius: .8rem; padding: .85rem 1.1rem; color: white; font: inherit; font-weight: 700; cursor: pointer; background: linear-gradient(120deg,#8b43df,#5545e8 60%,#3475e7); }
+      button:active { transform: scale(.98); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="brand">Queue<span>Sync</span></div>
+      <h1>Can't reach the workspace.</h1>
+      <p>QueueSync couldn't connect to the merchant website. No changes were saved locally. Check your internet connection, then try again.</p>
+      <button type="button" onclick="window.QueueSyncDesktop?.retry()">Try again</button>
+    </main>
+  </body>
+</html>

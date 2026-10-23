@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Brand } from "@/components/CustomerNav";
+import { ThemeControl } from "@/components/ThemeControl";
 import { exchangeSupabaseSession, getSupabaseClient, isEmailConfirmationDisabled } from "@/lib/supabase";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -44,7 +45,7 @@ export default function SignIn() {
 
   return <main className="mesh-bg grid min-h-screen place-items-center p-5">
     <section className="surface-card w-full max-w-md rounded-[1.8rem] p-7 sm:p-9">
-      <Brand />
+      <div className="flex items-start justify-between gap-3"><Brand /><ThemeControl /></div>
       <span className="signal-orb mt-9 h-12 w-12"><ShieldCheck className="h-5 w-5" /></span>
       <h1 className="display-font mt-5 text-3xl font-bold tracking-[-.05em]">{mode === "signin" ? "Sign in to QueueSync." : "Create your account."}</h1>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">Use your email address and password to {mode === "signin" ? "sign in" : "create an account"}.</p>

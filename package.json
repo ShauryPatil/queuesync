@@ -14,8 +14,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "desktop:dev": "concurrently -k \"pnpm dev\" \"wait-on http://localhost:3000 && electron desktop/main.cjs\"",
-    "desktop:build": "electron-builder --win nsis"
+    "desktop:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron desktop/main.cjs\"",
+    "desktop:build": "node desktop/prepare-build.cjs && electron-builder --win nsis"
   },
   "main": "desktop/main.cjs",
   "build": {
@@ -26,8 +26,12 @@
     },
     "files": [
       "desktop/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/**/*"
     ],
+    "asar": true,
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
     "win": {
       "target": [
         "nsis"

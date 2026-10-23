@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
 
-type QueueSyncRealtimeEvent = {
+export type QueueSyncRealtimeEvent = {
   event?: string;
-  payload?: { notification?: { title?: string; message?: string } };
+  payload?: { changed?: "bookings" | "queue" | "catalog"; notification?: { title?: string; message?: string } };
 };
 
 export type RealtimeStatus = "idle" | "connecting" | "connected" | "disconnected";

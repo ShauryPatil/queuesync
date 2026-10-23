@@ -13,14 +13,13 @@ import {
   UsersRound,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import CustomerNav from "@/components/CustomerNav";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { startLogin } from "@/const";
 import { toast } from "sonner";
-import { useRealtime } from "@/hooks/useRealtime";
+import { useRealtime, type QueueSyncRealtimeEvent } from "@/hooks/useRealtime";
 import LiveFlow from "@/components/LiveFlow";
 import {
   MotionItem,
@@ -65,10 +64,10 @@ function BusinessDetailsContent() {
     { enabled: Boolean(businessId) }
   );
   const utils = trpc.useUtils();
-  const invalidate = useCallback(() => {
-    utils.businesses.get.invalidate({ businessId });
-    utils.slots.listPublic.invalidate();
-    utils.queue.mine.invalidate();
+  const invalidate = useCallback((event?: QueueSyncRealtimeEvent) => {
+    if (event?.event !== "resource:updated") return;
+    void utils.businesses.get.invalidate({ businessId });
+    void utils.slots.listPublic.invalidate();
   }, [businessId, utils]);
   useRealtime(businessId, invalidate);
   const book = trpc.bookings.create.useMutation({
@@ -326,7 +325,6 @@ function BusinessDetailsContent() {
 function PageShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="business-event-record customer-event-canvas min-h-screen overflow-x-clip">
-      <CustomerNav />
       <div className="container">{children}</div>
     </div>
   );

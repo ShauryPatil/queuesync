@@ -9,18 +9,18 @@
   --card-foreground: oklch(0.205 0.025 250);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.205 0.025 250);
-  --primary: oklch(0.57 0.132 186);
-  --primary-foreground: oklch(0.985 0.008 235);
+  --primary: oklch(0.55 0.2 285);
+  --primary-foreground: oklch(0.985 0.008 285);
   --secondary: oklch(0.94 0.018 227);
   --secondary-foreground: oklch(0.255 0.035 245);
   --muted: oklch(0.955 0.011 237);
   --muted-foreground: oklch(0.51 0.026 248);
-  --accent: oklch(0.91 0.04 198);
-  --accent-foreground: oklch(0.24 0.048 220);
+  --accent: oklch(0.93 0.045 305);
+  --accent-foreground: oklch(0.28 0.08 290);
   --destructive: oklch(0.58 0.2 25);
   --border: oklch(0.88 0.014 235);
   --input: oklch(0.88 0.014 235);
-  --ring: oklch(0.57 0.132 186);
+  --ring: oklch(0.55 0.2 285);
   --live: #12b886;
   --signal-blue: #168d9b;
   --chart-grid: oklch(0.78 0.018 226 / 0.72);
@@ -35,18 +35,18 @@
   --card-foreground: oklch(0.955 0.009 235);
   --popover: oklch(0.22 0.024 242);
   --popover-foreground: oklch(0.955 0.009 235);
-  --primary: oklch(0.72 0.126 184);
-  --primary-foreground: oklch(0.16 0.022 242);
+  --primary: oklch(0.76 0.15 292);
+  --primary-foreground: oklch(0.16 0.022 292);
   --secondary: oklch(0.265 0.025 242);
   --secondary-foreground: oklch(0.955 0.009 235);
   --muted: oklch(0.245 0.02 242);
   --muted-foreground: oklch(0.7 0.02 235);
-  --accent: oklch(0.29 0.055 205);
-  --accent-foreground: oklch(0.955 0.009 235);
+  --accent: oklch(0.3 0.07 292);
+  --accent-foreground: oklch(0.955 0.009 292);
   --destructive: oklch(0.69 0.17 24);
   --border: oklch(0.335 0.022 242);
   --input: oklch(0.335 0.022 242);
-  --ring: oklch(0.72 0.126 184);
+  --ring: oklch(0.76 0.15 292);
   --live: #22d3a0;
   --signal-blue: #55d8d0;
   --chart-grid: oklch(0.38 0.028 226 / 0.72);
@@ -365,3 +365,372 @@ html[data-queuesync-desktop="merchant-operations"] .mesh-bg { background-image: 
 .dark .workspace-canvas::before { content: ""; position: absolute; inset: 1rem 1rem auto; height: 12rem; pointer-events: none; border-radius: 2rem; background: radial-gradient(circle at 75% 0%, rgba(99, 243, 215, .08), transparent 58%); }
 .workspace-canvas > * { position: relative; z-index: 1; }
 .site-nav a:focus-visible, .site-nav button:focus-visible, .merchant-topbar button:focus-visible, .merchant-sidebar button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.brand-mark { background: linear-gradient(135deg,#8b43df,#5545e8 58%,#3475e7); box-shadow: 0 8px 20px rgba(104,66,232,.22); }
+.brand-wordmark { color: var(--primary); }
+
+/* QueueSync public landing identity: bright, readable customer entry point. */
+.home-redesign { background: var(--background); color: var(--foreground); }
+.home-redesign.brand-canvas { background: radial-gradient(ellipse at 88% 7%, rgba(177,110,255,.14), transparent 29rem),linear-gradient(180deg,#fbfaff 0%,#fff 42%,#faf9ff 100%); }
+.home-redesign.brand-canvas::before { opacity: .24; background-image: linear-gradient(90deg,rgba(104,66,232,.07) 1px,transparent 1px),linear-gradient(rgba(104,66,232,.06) 1px,transparent 1px); }
+.home-redesign .site-nav { background: rgba(250,249,255,.84); border-color: rgba(104,66,232,.12); box-shadow: 0 8px 28px rgba(41,24,88,.045); }
+.home-redesign .brand-mark { background: linear-gradient(135deg,#8b43df,#5545e8 58%,#3475e7); box-shadow: 0 8px 20px rgba(104,66,232,.24); }
+.home-redesign .brand-wordmark { color: #6540dd; }
+.home-redesign .hero-stage { min-height: min(48rem,calc(100svh - 4rem)); color: #fff; background: radial-gradient(ellipse at 85% 21%,rgba(49,119,255,.52),transparent 22rem),radial-gradient(ellipse at 33% 100%,rgba(230,58,196,.5),transparent 25rem),radial-gradient(ellipse at 8% 8%,rgba(132,73,239,.65),transparent 24rem),linear-gradient(124deg,#24114d 0%,#4c217e 43%,#243d9a 100%); }
+.home-redesign .hero-stage::before { border-color: rgba(255,255,255,.22); box-shadow: 0 0 0 3rem rgba(245,218,255,.045),0 0 0 8rem rgba(144,176,255,.04),0 0 0 15rem rgba(255,255,255,.025); }
+.home-redesign .hero-stage::after { background: linear-gradient(90deg,rgba(242,217,255,.65),transparent); box-shadow: 0 -1.5rem 0 rgba(242,217,255,.08),0 -3rem 0 rgba(170,194,255,.06); }
+.home-redesign .hero-stage .section-kicker { color: #f0d8ff; }
+.home-redesign .hero-stage .section-kicker::before { background: #ff8ee8; box-shadow: 0 0 0 .23rem rgba(255,142,232,.15); }
+.home-redesign .hero-stage h1 .text-primary { color: #ffb0ef; text-shadow: 0 .12em .55em rgba(255,104,224,.18); }
+.home-redesign .hero-stage .text-muted-foreground,.home-redesign .hero-stage .live-flow { color: rgba(248,243,255,.78); }
+.home-redesign .hero-stage .live-state { color: #b8ffe7; }
+.home-redesign .hero-stage .status-dot { background: #75f2c7; }
+.home-redesign .hero-stage .surface-card { color: #211a35; }
+.home-redesign .hero-window { animation: none; color: #211a35; border: 1px solid rgba(255,255,255,.67); background: linear-gradient(150deg,rgba(255,255,255,.98),rgba(249,245,255,.94)); box-shadow: 0 2rem 5rem rgba(19,9,50,.34),inset 0 1px 0 white; }
+.home-redesign .hero-window .text-muted-foreground { color: #6b637b; }
+.home-redesign .journey-section { background: linear-gradient(145deg,#f7f3ff,#fff 68%); border-color: #ebe5f6; }
+.home-redesign .journey-track::before { background: linear-gradient(90deg,#d858d8,#8151e9,#4976ec); }
+.home-redesign .journey-node { border-color: #e9e2f4; background: linear-gradient(145deg,#fff,#f9f6ff); box-shadow: 0 1rem 2.25rem rgba(46,27,93,.07); }
+.home-redesign .journey-node::after { background: linear-gradient(90deg,#d858d8,#6842e8,#4976ec); }
+.home-redesign .experience-split > *:first-child .experience-panel { background: linear-gradient(145deg,#fff,#f8f3ff); }
+.home-redesign .experience-split > *:last-child .experience-panel { color: #fff; border-color: rgba(116,89,228,.2); background: radial-gradient(circle at 88% 8%,rgba(221,91,223,.32),transparent 12rem),linear-gradient(140deg,#312064,#343d9f); }
+.home-redesign .experience-split > *:last-child .experience-panel .text-muted-foreground { color: rgba(247,243,255,.76); }
+.home-redesign .experience-split > *:last-child .experience-panel .text-primary { color: #ffb0ef; }
+.home-redesign .experience-split > *:last-child .experience-panel .signal-orb { background: rgba(255,255,255,.12); color: #ffc0f1; }
+.home-redesign .experience-panel { border-color: #e9e2f4; box-shadow: 0 1.25rem 3rem rgba(46,27,93,.08); }
+.home-redesign .event-thread-stage { color: #fff; border-color: rgba(116,89,228,.24); background: radial-gradient(circle at 78% 20%,rgba(215,83,207,.3),transparent 16rem),radial-gradient(circle at 15% 90%,rgba(64,125,244,.24),transparent 18rem),linear-gradient(135deg,#21173e,#30205e 55%,#263979); box-shadow: 0 1.8rem 4rem rgba(39,26,79,.16); }
+.home-redesign .event-thread-stage .section-kicker,.home-redesign .event-thread-stage .text-primary { color: #ffb1ed; }
+.home-redesign .event-thread-stage .section-kicker::before { background: #ff8ee8; }
+.home-redesign .event-thread-stage .text-muted-foreground { color: rgba(245,240,255,.74); }
+.home-redesign .event-thread-stage .sync-thread { border-color: rgba(224,204,255,.2); background-color: rgba(16,12,39,.22); background-image: linear-gradient(90deg,rgba(204,181,255,.12) 1px,transparent 1px),linear-gradient(rgba(204,181,255,.1) 1px,transparent 1px); }
+.home-redesign .event-thread-stage .sync-thread .bg-card\/90 { background: rgba(255,255,255,.09); border-color: rgba(224,204,255,.18); }
+.home-redesign .event-thread-stage .sync-thread .text-muted-foreground { color: rgba(245,240,255,.68); }
+.home-redesign .discovery-console { border-color: #e6def5; background: linear-gradient(145deg,#fff,#f8f5ff); box-shadow: 0 1.5rem 3.5rem rgba(57,35,110,.075); }
+.home-redesign .discovery-console::before { color: rgba(104,66,232,.42); }
+.home-redesign .business-record { border-color: #e9e2f4; background: linear-gradient(145deg,#fff,#faf8ff); box-shadow: 0 .9rem 2.2rem rgba(46,27,93,.07); }
+.home-redesign .business-record::before { background: linear-gradient(#d858d8,#6842e8,#4976ec); }
+.home-redesign .industry-band { background: linear-gradient(90deg,#f5edff,#f5f7ff,#fff0fb); border-color: #ece6f5; }
+.home-redesign .closing-signal { color: #fff; border-color: rgba(255,255,255,.24); background: radial-gradient(circle at 83% 24%,rgba(245,104,218,.34),transparent 13rem),linear-gradient(125deg,#3d1d75 0%,#5341bd 56%,#315ec0 100%); box-shadow: 0 2rem 4rem rgba(61,35,119,.2); }
+.home-redesign .closing-signal .text-primary-foreground { color: #fff; }
+.home-redesign .business-record,.home-redesign .journey-node,.home-redesign .experience-panel { transition: transform 220ms cubic-bezier(.23,1,.32,1),box-shadow 220ms cubic-bezier(.23,1,.32,1),border-color 220ms ease; }
+.home-redesign .business-record:hover,.home-redesign .journey-node:hover,.home-redesign .experience-panel:hover { transform: translateY(-3px); box-shadow: 0 1.5rem 3rem rgba(68,43,130,.13); border-color: rgba(104,66,232,.28); }
+.home-redesign footer { background: rgba(255,255,255,.75); border-color: #e9e2f4; }
+.dark .home-redesign { color-scheme: light; color: #211a35; background: #faf9ff; }
+.dark .home-redesign.brand-canvas { background: radial-gradient(ellipse at 88% 7%,rgba(177,110,255,.14),transparent 29rem),linear-gradient(180deg,#fbfaff 0%,#fff 42%,#faf9ff 100%); }
+.dark .home-redesign.brand-canvas::before { opacity: .24; background-image: linear-gradient(90deg,rgba(104,66,232,.07) 1px,transparent 1px),linear-gradient(rgba(104,66,232,.06) 1px,transparent 1px); }
+.dark .home-redesign .site-nav { background: rgba(250,249,255,.84); border-color: rgba(104,66,232,.12); }
+.dark .home-redesign .journey-section { background: linear-gradient(145deg,#f7f3ff,#fff 68%); border-color: #ebe5f6; }
+.dark .home-redesign .journey-node { border-color: #e9e2f4; background: linear-gradient(145deg,#fff,#f9f6ff); }
+.dark .home-redesign .experience-split > *:first-child .experience-panel { border-color: #e9e2f4; background: linear-gradient(145deg,#fff,#f8f3ff); color: #211a35; }
+.dark .home-redesign .experience-split > *:first-child .experience-panel .text-muted-foreground { color: #665f78; }
+.dark .home-redesign .hero-window { color: #211a35; border-color: rgba(104,66,232,.16); background: linear-gradient(150deg,#fff,#f9f5ff); }
+.dark .home-redesign .hero-window .bg-secondary\/75,.dark .home-redesign .hero-window .bg-card,.dark .home-redesign .hero-window .bg-card\/75 { background: rgba(104,66,232,.06); }
+.dark .home-redesign .hero-window .text-muted-foreground { color: #6b637b; }
+.dark .home-redesign .discovery-console { border-color: #e6def5; background: linear-gradient(145deg,#fff,#f8f5ff); }
+.dark .home-redesign .business-record { border-color: #e9e2f4; background: linear-gradient(145deg,#fff,#faf8ff); }
+.dark .home-redesign .industry-band { background: linear-gradient(90deg,#f5edff,#f5f7ff,#fff0fb); border-color: #ece6f5; }
+.dark .home-redesign .industry-band .bg-card { border-color: #e9e2f4; background: #fff; color: #211a35; }
+.dark .home-redesign footer { background: rgba(255,255,255,.75); border-color: #e9e2f4; }
+@media (prefers-reduced-motion: reduce) { .home-redesign .business-record,.home-redesign .journey-node,.home-redesign .experience-panel,.home-redesign .hero-window { animation: none !important; transition: none !important; } }
+
+/* QueueSync platform theme: shared by customer, merchant, and desktop routes. */
+:root {
+  color-scheme: light;
+  --background: #faf9ff;
+  --foreground: #211a35;
+  --card: #ffffff;
+  --card-foreground: #211a35;
+  --popover: #ffffff;
+  --popover-foreground: #211a35;
+  --primary: #6842e8;
+  --primary-foreground: #ffffff;
+  --secondary: #f1edff;
+  --secondary-foreground: #382b66;
+  --muted: #f1eff7;
+  --muted-foreground: #665f78;
+  --accent: #f0eaff;
+  --accent-foreground: #35206d;
+  --destructive: #d94357;
+  --border: #e6e1f0;
+  --input: #e6e1f0;
+  --ring: #7654ed;
+  --live: #10a981;
+  --signal-blue: #5274e8;
+  --chart-grid: #e3deef;
+  --chart-tooltip: #ffffff;
+  --radius: 1.15rem;
+  --qs-purple: #6842e8;
+  --qs-blue: #4976ec;
+  --qs-magenta: #d858d8;
+  --qs-shadow: 0 1rem 2.6rem rgba(47, 31, 94, .08);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #171326;
+  --foreground: #f7f4ff;
+  --card: #211b32;
+  --card-foreground: #f7f4ff;
+  --popover: #211b32;
+  --popover-foreground: #f7f4ff;
+  --primary: #a892ff;
+  --primary-foreground: #21183c;
+  --secondary: #302743;
+  --secondary-foreground: #f4efff;
+  --muted: #2a2439;
+  --muted-foreground: #b6adc9;
+  --accent: #382b50;
+  --accent-foreground: #f5edff;
+  --destructive: #f07b88;
+  --border: #3a304c;
+  --input: #3a304c;
+  --ring: #a892ff;
+  --live: #48d6a5;
+  --signal-blue: #82a0ff;
+  --chart-grid: #443955;
+  --chart-tooltip: #211b32;
+  --qs-shadow: 0 1rem 2.6rem rgba(0, 0, 0, .22);
+}
+
+html { scroll-behavior: smooth; }
+body { background: var(--background); color: var(--foreground); }
+.mesh-bg { background-image: radial-gradient(circle at 7% 3%, color-mix(in oklch, var(--accent) 68%, transparent), transparent 28rem), radial-gradient(circle at 94% 0%, color-mix(in oklch, var(--primary) 10%, transparent), transparent 27rem), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 92%, var(--accent)) 58%, var(--background)); }
+.surface-card { border-color: color-mix(in oklch, var(--border) 92%, transparent); background: var(--card); box-shadow: 0 1px 2px rgba(31, 20, 62, .04), 0 16px 38px rgba(47, 31, 94, .055); }
+.surface-card-quiet { border-color: var(--border); background: color-mix(in oklch, var(--card) 88%, var(--background)); }
+.dark .surface-card, .dark .surface-card-quiet { border-color: var(--border) !important; background: var(--card) !important; box-shadow: var(--qs-shadow) !important; }
+.field-polish { box-shadow: inset 0 1px 0 color-mix(in srgb, var(--card) 88%, transparent); }
+.dark .field-polish { border-color: var(--input); background-color: var(--background) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,.035); }
+.brand-canvas:not(.home-redesign) { background: radial-gradient(circle at 90% 4%, color-mix(in oklch, var(--accent) 42%, transparent), transparent 26rem), var(--background); }
+.site-nav { position: sticky; top: 0; z-index: 40; color: var(--foreground); background: color-mix(in oklch, var(--background) 97%, transparent) !important; border-color: color-mix(in oklch, var(--primary) 14%, var(--border)) !important; box-shadow: 0 8px 24px rgba(39, 26, 79, .075); backdrop-filter: blur(16px); }
+.customer-layout-landing > .site-nav { color: var(--foreground); color-scheme: inherit; background: color-mix(in oklch, var(--background) 96%, transparent) !important; border-color: color-mix(in oklch, var(--primary) 18%, var(--border)) !important; box-shadow: 0 8px 28px color-mix(in oklch, var(--primary) 10%, transparent); }
+.home-redesign .site-nav { background: rgba(250, 249, 255, .97) !important; border-color: rgba(104, 66, 232, .18) !important; box-shadow: 0 8px 28px rgba(41, 24, 88, .09); }
+.merchant-command header, .queue-stage-color-scope header { background: color-mix(in oklch, var(--background) 97%, transparent) !important; border-color: var(--border) !important; box-shadow: 0 8px 24px rgba(39, 26, 79, .055); backdrop-filter: blur(16px); }
+.merchant-command, .queue-stage-color-scope { background: radial-gradient(circle at 88% 0%, color-mix(in oklch, var(--accent) 55%, transparent), transparent 25rem), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 94%, var(--accent)) 62%, var(--background)) !important; }
+.merchant-command::before, .queue-stage-color-scope::before { opacity: .16; background-image: linear-gradient(90deg, color-mix(in oklch, var(--primary) 8%, transparent) 1px, transparent 1px), linear-gradient(color-mix(in oklch, var(--primary) 6%, transparent) 1px, transparent 1px); background-size: 56px 56px; }
+.merchant-rail, .queue-stage-color-scope > .flex > aside { --background: #211b32; --foreground: #f7f4ff; --card: #2a233b; --card-foreground: #f7f4ff; --secondary: #362b4d; --secondary-foreground: #f5efff; --muted: #2a233b; --muted-foreground: #c1b8d2; --accent: #3c3057; --accent-foreground: #f7f4ff; --border: #433754; --primary: #b49cff; --primary-foreground: #21183c; color: #f7f4ff; border-right-color: #433754 !important; background: linear-gradient(180deg, #211b32, #28203c 72%, #211b32) !important; }
+.merchant-rail .text-muted-foreground, .queue-stage-color-scope > .flex > aside .text-muted-foreground { color: #c1b8d2; }
+.merchant-rail .surface-card, .queue-stage-color-scope > .flex > aside .surface-card { border-color: #433754; background: #2a233b; box-shadow: none; }
+.merchant-rail select, .queue-stage-color-scope > .flex > aside select { color: #f7f4ff; background: #2a233b !important; border-color: #514366; }
+.merchant-rail option, .queue-stage-color-scope > .flex > aside option { color: #211a35; background: #ffffff; }
+.merchant-rail .bg-secondary, .queue-stage-color-scope > .flex > aside .bg-secondary { background: #362b4d; color: #f5efff; }
+.merchant-rail .text-primary, .queue-stage-color-scope > .flex > aside .text-primary { color: #c5b5ff; }
+.queue-stage-color-scope main .surface-card, .metric-command-card { border-color: var(--border) !important; background: var(--card) !important; box-shadow: var(--qs-shadow) !important; }
+.queue-stage-color-scope main .surface-card:hover { box-shadow: 0 1.2rem 2.8rem rgba(47, 31, 94, .12) !important; }
+.metric-command-card::after { background: linear-gradient(90deg, var(--qs-magenta), var(--qs-purple), var(--qs-blue)); }
+.metric-command-card:nth-child(2)::after { background: linear-gradient(90deg, #4976ec, #8099ff); }
+.metric-command-card:nth-child(3)::after { background: linear-gradient(90deg, #d79a31, #f1c362); }
+.live-queue-command .empty-illustration, .queue-stage-color-scope main .empty-illustration.surface-card { color: var(--foreground); border-color: var(--border); background: radial-gradient(circle at 50% 25%, color-mix(in oklch, var(--accent) 90%, transparent), transparent 12rem), var(--card); box-shadow: var(--qs-shadow); }
+.live-queue-command .empty-illustration .text-muted-foreground, .queue-stage-color-scope main .empty-illustration.surface-card .text-muted-foreground { color: var(--muted-foreground); }
+.live-queue-command .empty-illustration .signal-orb, .queue-stage-color-scope main .empty-illustration.surface-card .signal-orb { background: var(--accent); color: var(--primary); }
+.customer-event-surface .customer-event-canvas { background: radial-gradient(circle at 88% 0%, color-mix(in oklch, var(--accent) 55%, transparent), transparent 24rem), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 94%, var(--accent)) 58%, var(--background)); }
+.customer-event-surface .customer-event-canvas::before { opacity: .13; background-image: linear-gradient(90deg, color-mix(in oklch, var(--primary) 8%, transparent) 1px, transparent 1px), linear-gradient(color-mix(in oklch, var(--primary) 6%, transparent) 1px, transparent 1px); }
+.customer-event-business .surface-card, .business-event-record .surface-card, .customer-event-account .account-record-shell { color: var(--card-foreground); border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+.customer-event-business .surface-card:hover { box-shadow: 0 1.25rem 2.8rem rgba(47, 31, 94, .12); }
+.customer-event-business .business-hero-record, .business-event-record main > div > section > div > div:first-child { color: #fff; border-color: rgba(255,255,255,.22); background: radial-gradient(circle at 86% 22%, rgba(216,88,216,.38), transparent 13rem), linear-gradient(125deg, #39206d, #4e3aa2 58%, #3156aa); box-shadow: 0 1.7rem 3.5rem rgba(39, 26, 79, .2); }
+.customer-event-business .business-hero-record .text-muted-foreground, .business-event-record main > div > section > div > div:first-child .text-muted-foreground { color: rgba(255,255,255,.76); }
+.customer-event-business .business-hero-record .text-primary, .business-event-record main > div > section > div > div:first-child .text-primary { color: #ffb0ef; }
+.customer-event-business .business-hero-record .bg-secondary\/60, .business-event-record main > div > section > div > div:first-child .bg-secondary\/60 { background: rgba(255,255,255,.13); }
+.customer-event-business .business-hero-record .status-dot { background: #75f2c7; }
+.customer-event-business aside > section:first-child { border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+.customer-event-business aside > section:last-child { color: #fff; border-color: rgba(255,255,255,.2); background: radial-gradient(circle at 84% 10%, rgba(216,88,216,.28), transparent 11rem), linear-gradient(135deg, #34205e, #334b9b); box-shadow: var(--qs-shadow); }
+.customer-event-business aside > section:last-child .text-muted-foreground { color: rgba(255,255,255,.76); }
+.customer-event-business aside > section:last-child .signal-orb { background: rgba(255,255,255,.12); color: #ffc0f1; }
+.customer-event-queue .section-kicker { color: var(--primary); }
+.customer-event-queue .surface-card { border-color: var(--border); }
+.customer-event-queue .customer-queue-focus { border-color: color-mix(in oklch, var(--primary) 28%, var(--border)); background: var(--card); box-shadow: var(--qs-shadow); }
+.customer-event-queue .customer-queue-focus > div:first-child { color: #fff; background: radial-gradient(circle at 83% 18%, rgba(216,88,216,.3), transparent 12rem), linear-gradient(125deg, #39206d, #4e3aa2 58%, #3156aa); }
+.customer-event-queue .customer-queue-empty { color: var(--foreground); border-color: var(--border); background: radial-gradient(circle at 50% 20%, color-mix(in oklch, var(--accent) 80%, transparent), transparent 12rem), var(--card); box-shadow: var(--qs-shadow); }
+.customer-event-queue .customer-queue-empty .text-muted-foreground { color: var(--muted-foreground); }
+.customer-event-queue .customer-queue-empty .signal-orb { background: var(--accent); color: var(--primary); }
+.customer-event-account .account-record, .customer-event-account .account-notification { border-color: var(--border); background: var(--card); }
+.merchant-empty-state { border-color: var(--border) !important; background: radial-gradient(circle at 50% 30%, color-mix(in oklch, var(--accent) 75%, transparent), transparent 11rem), var(--card) !important; }
+.merchant-live-queue-row { border-color: color-mix(in oklch, var(--primary) 26%, var(--border)) !important; background: var(--card) !important; box-shadow: var(--qs-shadow); }
+.merchant-live-queue-row:hover { box-shadow: 0 1.2rem 2.5rem rgba(47, 31, 94, .13); }
+.dark .customer-event-business .business-hero-record, .dark .business-event-record main > div > section > div > div:first-child { background: radial-gradient(circle at 86% 22%, rgba(216,88,216,.3), transparent 13rem), linear-gradient(125deg, #39206d, #4e3aa2 58%, #3156aa); }
+.dark .customer-event-business aside > section:last-child { background: radial-gradient(circle at 84% 10%, rgba(216,88,216,.22), transparent 11rem), linear-gradient(135deg, #34205e, #334b9b); }
+.dark .customer-event-surface .customer-event-canvas, .dark .business-event-record.customer-event-canvas, .dark .customer-account-records.customer-event-canvas { background: radial-gradient(circle at 88% 0%, color-mix(in oklch, var(--accent) 42%, transparent), transparent 24rem), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 92%, var(--accent)) 60%, var(--background)); }
+.dark .customer-event-business .surface-card, .dark .business-event-record .surface-card, .dark .customer-event-account .account-record-shell, .dark .customer-event-queue .customer-queue-focus { border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+.dark .customer-event-queue .customer-queue-focus > div:first-child { background: radial-gradient(circle at 83% 18%, rgba(216,88,216,.3), transparent 12rem), linear-gradient(125deg, #39206d, #4e3aa2 58%, #3156aa); }
+.dark .customer-event-queue .customer-queue-empty { color: var(--foreground); border-color: var(--border); background: radial-gradient(circle at 50% 20%, color-mix(in oklch, var(--accent) 65%, transparent), transparent 12rem), var(--card); }
+.dark .customer-event-account .account-record, .dark .customer-event-account .account-notification { border-color: var(--border); background: var(--card); }
+.dark .merchant-empty-state { border-color: var(--border) !important; background: radial-gradient(circle at 50% 30%, color-mix(in oklch, var(--accent) 65%, transparent), transparent 11rem), var(--card) !important; }
+.dark .merchant-live-queue-row { border-color: color-mix(in oklch, var(--primary) 32%, var(--border)) !important; background: var(--card) !important; box-shadow: var(--qs-shadow); }
+/* Match the earlier light-mode selectors in specificity while replacing their teal paint. */
+:root:not(.dark) .surface-card, :root:not(.dark) .surface-card-quiet { border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+:root:not(.dark) .customer-event-business .business-hero-record, :root:not(.dark) .business-event-record main > div > section > div > div:first-child { color: #fff; border-color: rgba(255,255,255,.22); background: radial-gradient(circle at 86% 22%, rgba(216,88,216,.38), transparent 13rem), linear-gradient(125deg, #39206d, #4e3aa2 58%, #3156aa); box-shadow: 0 1.7rem 3.5rem rgba(39, 26, 79, .2); }
+:root:not(.dark) .customer-event-business .business-hero-record .text-muted-foreground, :root:not(.dark) .business-event-record main > div > section > div > div:first-child .text-muted-foreground { color: rgba(255,255,255,.76); }
+:root:not(.dark) .customer-event-business .business-hero-record .text-primary, :root:not(.dark) .business-event-record main > div > section > div > div:first-child .text-primary { color: #ffb0ef; }
+:root:not(.dark) .customer-event-business .business-hero-record .bg-secondary\/60, :root:not(.dark) .business-event-record main > div > section > div > div:first-child .bg-secondary\/60 { background: rgba(255,255,255,.13); }
+:root:not(.dark) .customer-event-business aside > section:first-child { border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+:root:not(.dark) .customer-event-business aside > section:last-child { color: #fff; border-color: rgba(255,255,255,.2); background: radial-gradient(circle at 84% 10%, rgba(216,88,216,.28), transparent 11rem), linear-gradient(135deg, #34205e, #334b9b); box-shadow: var(--qs-shadow); }
+:root:not(.dark) .customer-event-business aside > section:last-child .text-muted-foreground { color: rgba(255,255,255,.76); }
+:root:not(.dark) .customer-event-business aside > section:last-child .signal-orb { background: rgba(255,255,255,.12); color: #ffc0f1; }
+:root:not(.dark) .merchant-empty-state { border-color: var(--border) !important; background: radial-gradient(circle at 50% 30%, color-mix(in oklch, var(--accent) 75%, transparent), transparent 11rem), var(--card) !important; }
+:root:not(.dark) .merchant-live-queue-row { border-color: color-mix(in oklch, var(--primary) 26%, var(--border)) !important; background: var(--card) !important; box-shadow: var(--qs-shadow); }
+.dark .queue-stage-color-scope main .surface-card, .dark .metric-command-card { border-color: var(--border) !important; background: var(--card) !important; }
+.dark .merchant-command, .dark .queue-stage-color-scope { background: radial-gradient(circle at 86% 0%, color-mix(in oklch, var(--accent) 42%, transparent), transparent 25rem), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 92%, var(--accent)) 62%, var(--background)) !important; }
+.dark .merchant-rail, .dark .queue-stage-color-scope > .flex > aside { background: linear-gradient(180deg, #211b32, #28203c 72%, #211b32) !important; border-right-color: #433754 !important; }
+.dark .merchant-command header, .dark .queue-stage-color-scope header { background: rgba(23, 19, 38, .97) !important; border-color: var(--border) !important; }
+html[data-queuesync-desktop="merchant-operations"] body { background: var(--background); }
+html[data-queuesync-desktop="merchant-operations"] .mesh-bg { background-image: radial-gradient(circle at 8% 4%, color-mix(in oklch, var(--accent) 54%, transparent), transparent 28%), linear-gradient(145deg, var(--background), color-mix(in oklch, var(--background) 94%, var(--accent)) 58%, var(--background)); }
+.site-nav a:focus-visible, .site-nav button:focus-visible, header[aria-label] button:focus-visible, .merchant-topbar button:focus-visible, .merchant-sidebar button:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
+.surface-card, .journey-node, .business-record, .experience-panel { transition: border-color 180ms ease, box-shadow 200ms ease, transform 200ms cubic-bezier(.23,1,.32,1); }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+
+/* Keep text tied to the foreground token of the surface it sits on. */
+.surface-card { color: var(--card-foreground); }
+.home-redesign .journey-node, .home-redesign .business-record, .home-redesign .discovery-console, .home-redesign .industry-band, .home-redesign .experience-split > *:first-child .experience-panel { color: var(--card-foreground); }
+.home-redesign .journey-node .text-muted-foreground, .home-redesign .business-record .text-muted-foreground, .home-redesign .discovery-console .text-muted-foreground, .home-redesign .industry-band .text-muted-foreground, .home-redesign .experience-split > *:first-child .experience-panel .text-muted-foreground { color: var(--muted-foreground); }
+.home-redesign .hero-stage .surface-card .text-muted-foreground { color: var(--muted-foreground); }
+
+/* Customer routes use the same active theme tokens as merchant routes. */
+.customer-layout:not(.customer-layout-landing) { color: var(--foreground); background: var(--background); }
+.customer-layout:not(.customer-layout-landing) > .site-nav { color: var(--foreground); color-scheme: inherit; background: color-mix(in oklch, var(--background) 94%, transparent) !important; border-color: color-mix(in oklch, var(--primary) 18%, var(--border)) !important; }
+.customer-layout:not(.customer-layout-landing) .customer-event-account .account-record-shell, .customer-layout:not(.customer-layout-landing) .customer-event-account .account-record, .customer-layout:not(.customer-layout-landing) .customer-event-account .account-notification { color: var(--card-foreground); }
+.customer-layout:not(.customer-layout-landing) .section-kicker { color: var(--primary); }
+.customer-layout:not(.customer-layout-landing) .section-kicker::before { background: linear-gradient(90deg, var(--qs-magenta), var(--primary), var(--signal-blue)); }
+
+/* Shared brand, glass, and motion tokens. */
+:root {
+  --qs-gradient: linear-gradient(120deg, var(--qs-magenta), var(--qs-purple) 52%, var(--qs-blue));
+  --qs-glass: color-mix(in oklch, var(--card) 82%, transparent);
+  --qs-glass-border: color-mix(in oklch, var(--border) 76%, transparent);
+  --qs-focus-ring: 0 0 0 3px color-mix(in oklch, var(--ring) 28%, transparent);
+  --qs-theme-control-surface: #ffffff;
+  --qs-theme-control-menu: #ffffff;
+  --qs-theme-control-border: #d9d1e8;
+}
+.dark {
+  --qs-glass: color-mix(in oklch, var(--card) 78%, transparent);
+  --qs-glass-border: color-mix(in oklch, var(--border) 86%, transparent);
+  --qs-theme-control-surface: #302744;
+  --qs-theme-control-menu: #2a233b;
+  --qs-theme-control-border: #514565;
+}
+body { transition: background-color 180ms ease, color 180ms ease; }
+.theme-control { border-color: var(--qs-theme-control-border) !important; background: var(--qs-theme-control-surface) !important; opacity: 1; backdrop-filter: none; box-shadow: 0 2px 10px rgb(20 12 36 / 14%); }
+.theme-control [data-slot="select-trigger"] { color: var(--foreground); }
+.theme-control [data-slot="select-content"] { color: var(--popover-foreground); background-color: var(--popover); border-color: var(--border); }
+.theme-picker-menu { background: var(--qs-theme-control-menu) !important; color: var(--popover-foreground) !important; border-color: var(--qs-theme-control-border) !important; opacity: 1 !important; backdrop-filter: none !important; box-shadow: 0 14px 32px rgb(10 7 20 / 32%) !important; }
+.theme-control:focus-within { box-shadow: var(--qs-focus-ring); }
+
+/* Round the inner merchant work surface while keeping the outer page and rail square. */
+.merchant-content-shell {
+  min-height: calc(100vh - 1rem);
+  margin: .5rem;
+  overflow: clip;
+  border: 1px solid color-mix(in oklch, var(--border) 82%, var(--primary));
+  border-radius: 1.5rem;
+  box-shadow: 0 1.5rem 4rem color-mix(in oklch, var(--foreground) 12%, transparent);
+}
+@media (min-width: 1024px) {
+  .merchant-workspace-layout {
+    height: 100dvh;
+    min-height: 0 !important;
+    overflow: hidden;
+  }
+  .merchant-workspace-layout > .flex {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .merchant-workspace-layout > .flex > aside {
+    position: relative;
+    top: auto;
+    height: 100%;
+    max-height: 100%;
+    align-self: stretch;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .merchant-workspace-layout > .flex > main {
+    height: calc(100% - 1rem);
+    min-height: 0 !important;
+    overflow-x: clip;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Bring the landing page's supporting surfaces along when dark mode is selected. */
+.dark .home-redesign { color-scheme: dark; color: var(--foreground); background: var(--background); }
+.dark .home-redesign.brand-canvas { background: radial-gradient(ellipse at 88% 7%, color-mix(in oklch, var(--primary) 17%, transparent), transparent 29rem), radial-gradient(ellipse at 12% 52%, color-mix(in oklch, var(--qs-blue) 10%, transparent), transparent 30rem), var(--background); }
+.dark .home-redesign.brand-canvas::before { opacity: .12; background-image: linear-gradient(90deg, color-mix(in oklch, var(--primary) 16%, transparent) 1px, transparent 1px), linear-gradient(color-mix(in oklch, var(--primary) 12%, transparent) 1px, transparent 1px); }
+.dark .home-redesign .site-nav { color: var(--foreground); background: color-mix(in oklch, var(--background) 82%, transparent) !important; border-color: var(--border) !important; }
+.dark .home-redesign .brand-wordmark { color: var(--primary); }
+.dark .home-redesign .hero-stage .surface-card { color: var(--card-foreground); border-color: var(--border); background: var(--card); }
+.dark .home-redesign .hero-window { color: var(--card-foreground); border-color: var(--border); background: linear-gradient(145deg, color-mix(in oklch, var(--card) 96%, var(--primary)), var(--card)); box-shadow: var(--qs-shadow); }
+.dark .home-redesign .hero-window .text-muted-foreground { color: var(--muted-foreground); }
+.dark .home-redesign .journey-section { background: color-mix(in oklch, var(--background) 90%, var(--accent)); border-color: var(--border); }
+.dark .home-redesign .journey-node, .dark .home-redesign .experience-split > *:first-child .experience-panel, .dark .home-redesign .discovery-console, .dark .home-redesign .business-record, .dark .home-redesign .industry-band, .dark .home-redesign footer { color: var(--card-foreground); border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+.dark .home-redesign .journey-node .text-muted-foreground, .dark .home-redesign .experience-split > *:first-child .experience-panel .text-muted-foreground, .dark .home-redesign .discovery-console .text-muted-foreground, .dark .home-redesign .business-record .text-muted-foreground, .dark .home-redesign .industry-band .text-muted-foreground { color: var(--muted-foreground); }
+.dark .home-redesign .industry-band .bg-card { color: var(--card-foreground); border-color: var(--border); background: color-mix(in oklch, var(--card) 94%, var(--accent)); }
+
+/* Merchant sidebars remain useful in both selected themes. */
+:root:not(.dark) .merchant-rail, :root:not(.dark) .queue-stage-color-scope > .flex > aside { color: var(--foreground); border-right-color: var(--border) !important; background: linear-gradient(180deg, color-mix(in oklch, var(--card) 92%, var(--accent)), var(--card) 54%, color-mix(in oklch, var(--card) 94%, var(--qs-blue))) !important; }
+:root:not(.dark) .merchant-rail .text-muted-foreground, :root:not(.dark) .queue-stage-color-scope > .flex > aside .text-muted-foreground { color: var(--muted-foreground); }
+:root:not(.dark) .merchant-rail .surface-card, :root:not(.dark) .queue-stage-color-scope > .flex > aside .surface-card { color: var(--card-foreground); border-color: var(--border); background: var(--card); box-shadow: var(--qs-shadow); }
+:root:not(.dark) .merchant-rail select, :root:not(.dark) .queue-stage-color-scope > .flex > aside select { color: var(--foreground); background: var(--card) !important; border-color: var(--input); }
+:root:not(.dark) .merchant-rail option, :root:not(.dark) .queue-stage-color-scope > .flex > aside option { color: var(--foreground); background: var(--card); }
+:root:not(.dark) .merchant-rail .bg-secondary, :root:not(.dark) .queue-stage-color-scope > .flex > aside .bg-secondary { color: var(--secondary-foreground); background: var(--secondary); }
+:root:not(.dark) .merchant-rail .text-primary, :root:not(.dark) .queue-stage-color-scope > .flex > aside .text-primary { color: var(--primary); }
+
+button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { transition-timing-function: cubic-bezier(.22, 1.25, .36, 1); }
+button:not(:disabled):hover, [role="button"]:not([aria-disabled="true"]):hover { transform: translateY(-1px); }
+button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active { transform: translateY(0) scale(.975); }
+@media (prefers-reduced-motion: reduce) {
+  body { transition: none; }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { transition: none; }
+}
+
+/* Customer discovery uses the shared purple-blue palette in both themes. */
+.customer-explore .discovery-console {
+  isolation: isolate;
+  color: var(--card-foreground);
+  border-color: var(--border);
+  background: linear-gradient(145deg, color-mix(in oklch, var(--card) 98%, var(--primary)), var(--card) 72%);
+  box-shadow: var(--qs-shadow);
+}
+.customer-explore .discovery-console::before { content: none; }
+.customer-explore .field-polish {
+  border-color: var(--input);
+  border-radius: 1rem;
+  color: var(--foreground);
+  background: var(--background) !important;
+  box-shadow: inset 0 1px 0 color-mix(in oklch, var(--card) 94%, transparent);
+}
+.customer-explore .field-polish:focus-within {
+  border-color: var(--ring);
+  box-shadow: var(--qs-focus-ring);
+}
+.customer-explore .field-polish input { color: var(--foreground); }
+.customer-explore .field-polish input::placeholder { color: var(--muted-foreground); opacity: .8; }
+.customer-explore select, .customer-explore option {
+  color: var(--foreground);
+  border-color: var(--input);
+  background-color: var(--card);
+}
+.customer-explore .business-record {
+  color: var(--card-foreground);
+  border-color: var(--border);
+  background: var(--card);
+  box-shadow: 0 8px 24px color-mix(in oklch, var(--foreground) 7%, transparent);
+}
+.customer-explore .business-record::before {
+  width: 3px;
+  background: var(--qs-gradient);
+  opacity: .72;
+}
+.customer-explore .business-record:hover {
+  border-color: color-mix(in oklch, var(--primary) 36%, var(--border));
+  box-shadow: 0 16px 34px color-mix(in oklch, var(--primary) 14%, transparent);
+}
+.customer-explore .business-record .text-muted-foreground { color: var(--muted-foreground); }
+.customer-explore .business-record .border-y { border-color: var(--border); }
+.dark .customer-explore .discovery-console { background: linear-gradient(145deg, color-mix(in oklch, var(--card) 92%, var(--primary)), var(--card) 68%); }
+.dark .customer-explore .business-record { box-shadow: 0 12px 30px rgba(0, 0, 0, .16); }
+.dark .customer-explore .business-record:hover { box-shadow: 0 18px 40px color-mix(in oklch, var(--primary) 20%, transparent); }

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, Clock3, Radio, Sparkles, UsersRound } from "lucide-react";
+import { ArrowRight, Clock3, History, Radio, Sparkles, UsersRound } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import CustomerNav from "@/components/CustomerNav";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { trpc } from "@/lib/trpc";
 import { useRealtime } from "@/hooks/useRealtime";
 import { Link } from "wouter";
@@ -11,6 +11,7 @@ import { MotionReveal } from "@/components/MotionReveal";
 import { CustomerExperienceSurface } from "@/components/ExperienceSurface";
 import { toast } from "sonner";
 import type { ServiceIntakeField } from "../../../shared/types";
+import { useAuth } from "@/_core/hooks/useAuth";
 
 type QueueSnapshot = {
   queueEntryId: string;
@@ -27,6 +28,7 @@ type QueueSnapshot = {
 };
 
 function LiveQueueContent() {
+  const { isAuthenticated, loading: authLoading } = useAuth();
   const [businessId, setBusinessId] = useState<string | null>(null);
   useEffect(
     () => setBusinessId(sessionStorage.getItem("queuesync-active-business")),
@@ -34,11 +36,13 @@ function LiveQueueContent() {
   );
   const queue = trpc.queue.mine.useQuery(
     { businessId: businessId ?? "" },
-    { enabled: Boolean(businessId) }
+    { enabled: Boolean(businessId && isAuthenticated) }
   );
+  const history = trpc.queue.historyMine.useQuery(undefined, { enabled: isAuthenticated });
+  const utils = trpc.useUtils();
   const business = trpc.businesses.get.useQuery(
     { businessId: businessId ?? "" },
-    { enabled: Boolean(businessId) }
+    { enabled: Boolean(businessId && isAuthenticated) }
   );
   const cancel = trpc.queue.cancelMine.useMutation({
     onSuccess: () => {
@@ -48,13 +52,13 @@ function LiveQueueContent() {
     onError: error => toast.error(error.message),
   });
   const invalidate = useCallback(() => {
-    queue.refetch();
-  }, [queue]);
-  useRealtime(businessId ?? undefined, invalidate);
+    void utils.queue.mine.invalidate({ businessId: businessId ?? "" });
+    void utils.queue.historyMine.invalidate();
+  }, [businessId, utils]);
+  useRealtime(isAuthenticated ? businessId ?? undefined : undefined, invalidate);
   const snapshot = queue.data;
   return (
     <div className="min-h-screen overflow-x-clip mesh-bg">
-      <CustomerNav />
       <main className="container max-w-5xl py-8 sm:py-12">
         <MotionReveal>
           <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
@@ -74,7 +78,16 @@ function LiveQueueContent() {
             </div>
           </div>
         </MotionReveal>
-        {!businessId ? (
+        {authLoading ? (
+          <QueueSkeleton />
+        ) : !isAuthenticated ? (
+          <QueueEmpty
+            title="Sign in to view your queue."
+            detail="Your live position and wait estimate are private to your account."
+            href="/sign-in"
+            action="Sign in"
+          />
+        ) : !businessId ? (
           <QueueEmpty
             title="No active queue selected."
             detail="Join a business queue to place its actual, live status here."
@@ -98,6 +111,38 @@ function LiveQueueContent() {
             action="Open business"
           />
         )}
+        {isAuthenticated ? (
+          <section className="mt-10">
+            <div className="mb-4 flex items-center gap-3">
+              <span className="signal-orb h-10 w-10"><History className="h-4 w-4" /></span>
+              <div>
+                <h2 className="display-font text-xl font-bold tracking-tight">Queue history</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Past queue visits saved to your account.</p>
+              </div>
+            </div>
+            {history.isLoading ? (
+              <QueueSkeleton />
+            ) : history.isError ? (
+              <div role="alert" className="rounded-2xl border bg-card p-5 text-sm text-muted-foreground">
+                Queue history could not be loaded. <Button variant="link" className="h-auto p-0" onClick={() => void history.refetch()}>Try again</Button>
+              </div>
+            ) : history.data?.filter(({ entry }) => entry.id !== snapshot?.queueEntryId).length ? (
+              <div className="grid gap-3">
+                {history.data.filter(({ entry }) => entry.id !== snapshot?.queueEntryId).map(({ entry, business: historyBusiness, service }) => (
+                  <article key={entry.id} className="surface-card flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="truncate font-bold">{historyBusiness.name}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">{service?.name ?? "Walk-in service"} · {new Date(entry.joinedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</p>
+                    </div>
+                    <Badge variant="secondary" className="w-fit capitalize">{entry.status.replaceAll("_", " ")}</Badge>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed bg-card/70 p-5 text-sm text-muted-foreground">Your past queue visits will appear here.</div>
+            )}
+          </section>
+        ) : null}
       </main>
     </div>
   );

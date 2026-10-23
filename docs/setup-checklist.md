@@ -17,6 +17,8 @@ The committed `vercel.json` selects the web-only build and serves the compiled V
 
 Vercel should host only the compiled React frontend. The Node/Express API and Socket.IO gateway require a persistent backend host; deploy them separately and set `VITE_API_BASE_URL` in Vercel to that HTTPS backend origin, without a trailing slash. The frontend then sends tRPC, OAuth callbacks, and Socket.IO traffic to the persistent backend. The SPA rewrite excludes `/api` so backend routes are not swallowed by the frontend fallback.
 
+On the persistent backend, set the server-only `SOCKET_ALLOWED_ORIGINS` variable to the exact browser origin(s) that host QueueSync, comma-separated (for example `https://queuesync.vercel.app,https://app.example.com`). Same-origin clients are allowed automatically; cross-origin browser handshakes are rejected unless their exact origin is listed. Do not use `*`.
+
 Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`. The last two configure the email/password sign-in client. `VITE_API_BASE_URL` must point to the separately deployed persistent QueueSync backend; without it, API and session requests go to the static Vercel site and fail. Never put database URLs, service-role keys, JWT secrets, or other server credentials in a `VITE_` variable.
 
 ## Required configuration before the Supabase production migration
@@ -31,6 +33,7 @@ Required browser-safe Vercel variables are `VITE_API_BASE_URL`, `VITE_SUPABASE_U
 | `SUPABASE_DB_URL` | Supabase database settings | Server only | PostgreSQL connection for the final database adapter. |
 | `QUEUESYNC_WEB_URL` | Your deployed QueueSync URL | Desktop build environment only | The URL loaded by the packaged Electron merchant app. |
 | `VITE_API_BASE_URL` | Persistent QueueSync backend URL | Browser-safe URL only | Routes tRPC, OAuth callback, and Socket.IO traffic from the Vercel frontend to the backend. |
+| `SOCKET_ALLOWED_ORIGINS` | Exact deployed QueueSync website origin(s) | Server only | Allows the deployed frontend to connect to Socket.IO when frontend and backend use different origins. |
 
 ## Supabase production database path
 
