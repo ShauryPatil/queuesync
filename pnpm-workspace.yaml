@@ -4,3 +4,9 @@ patchedDependencies:
   wouter@3.7.1: patches/wouter@3.7.1.patch
 overrides:
   tailwindcss>nanoid: 3.3.7
+# These native build steps are required by Vite/Tailwind during deployment.
+# The Windows-only Electron installer is not needed by Vercel and remains disabled.
+allowBuilds:
+  '@tailwindcss/oxide': true
+  esbuild: true
+  electron-winstaller: false
