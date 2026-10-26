@@ -385,6 +385,14 @@ html[data-queuesync-desktop="merchant-operations"] .mesh-bg { background-image: 
 .home-redesign .hero-stage .live-state { color: #b8ffe7; }
 .home-redesign .hero-stage .status-dot { background: #75f2c7; }
 .home-redesign .hero-stage .surface-card { color: #211a35; }
+@media (max-width: 639px) {
+  .site-nav > .container { gap: .5rem; }
+  .site-nav .nav-signal { display: none !important; }
+  .site-nav > .container > .group { min-width: max-content; }
+  .home-redesign .hero-stage > .container { width: calc(100% - 2rem); min-width: 0; }
+  .home-redesign .hero-stage h1 { font-size: clamp(2.25rem, 10vw, 3.4rem) !important; line-height: .98; }
+  .home-redesign .hero-stage p { max-width: 100%; overflow-wrap: anywhere; }
+}
 .home-redesign .hero-window { animation: none; color: #211a35; border: 1px solid rgba(255,255,255,.67); background: linear-gradient(150deg,rgba(255,255,255,.98),rgba(249,245,255,.94)); box-shadow: 0 2rem 5rem rgba(19,9,50,.34),inset 0 1px 0 white; }
 .home-redesign .hero-window .text-muted-foreground { color: #6b637b; }
 .home-redesign .journey-section { background: linear-gradient(145deg,#f7f3ff,#fff 68%); border-color: #ebe5f6; }
