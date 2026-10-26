@@ -14,11 +14,13 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmationRequired, setConfirmationRequired] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsSubmitting(true);
     setConfirmationRequired(false);
+    setSubmitError("");
     try {
       if (mode === "signup" && !(await isEmailConfirmationDisabled())) {
         setConfirmationRequired(true);
@@ -37,6 +39,7 @@ export default function SignIn() {
       setConfirmationRequired(true);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not authenticate with Supabase.";
+      setSubmitError(message);
       toast.error(message);
     } finally {
       setIsSubmitting(false);
@@ -51,16 +54,17 @@ export default function SignIn() {
       <p className="mt-3 text-sm leading-6 text-muted-foreground">Use your email address and password to {mode === "signin" ? "sign in" : "create an account"}.</p>
       <form className="mt-7 space-y-4" onSubmit={submit}>
         <label className="block space-y-2 text-sm font-semibold" htmlFor="signin-email">Email address
-          <Input id="signin-email" type="email" autoComplete="email" required maxLength={320} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
+          <Input id="signin-email" type="email" autoComplete="email" required maxLength={320} value={email} onChange={event => { setEmail(event.target.value); setSubmitError(""); }} placeholder="you@example.com" />
         </label>
         <label className="block space-y-2 text-sm font-semibold" htmlFor="signin-password">Password
-          <Input id="signin-password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} required minLength={8} maxLength={72} value={password} onChange={event => setPassword(event.target.value)} placeholder="At least 8 characters" />
+          <Input id="signin-password" type="password" autoComplete={mode === "signin" ? "current-password" : "new-password"} required minLength={8} maxLength={72} value={password} onChange={event => { setPassword(event.target.value); setSubmitError(""); }} placeholder="At least 8 characters" />
         </label>
+        {submitError ? <p role="alert" className="rounded-xl border border-destructive/35 bg-destructive/10 p-3 text-sm leading-5 text-foreground">{submitError}</p> : null}
         {confirmationRequired ? <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-5 text-foreground">Supabase is still requiring email confirmation. Turn off <strong>Confirm email</strong> in Authentication → Providers to defer verification until later.</p> : null}
         <Button className="w-full" type="submit" loading={isSubmitting}>{isSubmitting ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}</Button>
       </form>
       <p className="mt-5 text-center text-sm text-muted-foreground">{mode === "signin" ? "New to QueueSync?" : "Already have an account?"}{" "}
-        <button type="button" className="font-bold text-primary hover:underline" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setConfirmationRequired(false); }}>{mode === "signin" ? "Create an account" : "Sign in"}</button>
+        <button type="button" className="font-bold text-primary hover:underline" onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setConfirmationRequired(false); setSubmitError(""); }}>{mode === "signin" ? "Create an account" : "Sign in"}</button>
       </p>
       <Link href="/" className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Back to QueueSync</Link>
     </section>

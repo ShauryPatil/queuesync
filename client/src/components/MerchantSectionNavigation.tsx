@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { useCallback } from "react";
 import {
   BarChart3,
   Bell,
@@ -12,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { Link } from "wouter";
+import { trpc } from "@/lib/trpc";
 
 export type MerchantSectionId =
   | "overview"
@@ -47,6 +49,18 @@ export function merchantSectionHref(section: MerchantSectionId, businessId?: str
   return `/merchant?view=${section}`;
 }
 
+export function useMerchantServicesPrefetch(businessId?: string | null) {
+  const utils = trpc.useUtils();
+  return useCallback(() => {
+    // Warm first-view data on pointer or keyboard intent without changing its API source.
+    if (!businessId) return;
+    void Promise.all([
+      utils.services.list.prefetch({ businessId }),
+      utils.resources.list.prefetch({ businessId }),
+    ]);
+  }, [businessId, utils]);
+}
+
 export function MerchantSectionNavigation({
   activeSection,
   onNavigate,
@@ -58,6 +72,7 @@ export function MerchantSectionNavigation({
   businessId?: string;
   showAdmin?: boolean;
 }) {
+  const prefetchServices = useMerchantServicesPrefetch(businessId);
   const sections = merchantSections.filter(section => section.id !== "admin" || showAdmin);
   return (
     <nav aria-label="Merchant workspace navigation" className="space-y-1">
@@ -71,7 +86,7 @@ export function MerchantSectionNavigation({
         return onNavigate && section.id !== "services" ? (
           <button key={section.id} type="button" aria-current={active ? "page" : undefined} className={className} onClick={() => onNavigate(section.id)}>{content}</button>
         ) : (
-          <Link key={section.id} href={merchantSectionHref(section.id, businessId)} aria-current={active ? "page" : undefined} className={className}>{content}</Link>
+          <Link key={section.id} href={merchantSectionHref(section.id, businessId)} aria-current={active ? "page" : undefined} className={className} onPointerEnter={section.id === "services" ? prefetchServices : undefined} onPointerDown={section.id === "services" ? prefetchServices : undefined} onFocus={section.id === "services" ? prefetchServices : undefined}>{content}</Link>
         );
       })}
     </nav>

@@ -55,7 +55,7 @@ import { QueueStageColorSettings } from "@/components/QueueStageColorSettings";
 import { QueuePrioritySettings } from "@/components/QueuePrioritySettings";
 import { resolveQueueStageColors } from "@shared/queueStageColors";
 import { Link, useLocation } from "wouter";
-import { MerchantSectionNavigation, merchantSectionHref, merchantSections, type MerchantSectionId } from "@/components/MerchantSectionNavigation";
+import { MerchantSectionNavigation, merchantSectionHref, merchantSections, type MerchantSectionId, useMerchantServicesPrefetch } from "@/components/MerchantSectionNavigation";
 import { ThemeControl } from "@/components/ThemeControl";
 
 type View = MerchantSectionId;
@@ -94,6 +94,11 @@ function MerchantWorkspaceContent() {
   const activeBusinessId =
     businessId ?? businesses.data?.[0]?.business.id ?? null;
   const utils = trpc.useUtils();
+  const prefetchServices = useMerchantServicesPrefetch(activeBusinessId);
+  const prefetchServicesView = useCallback(() => {
+    prefetchServices();
+    void import("./MerchantServices").catch(() => undefined);
+  }, [prefetchServices]);
   const refreshLive = useCallback((event?: QueueSyncRealtimeEvent) => {
     const changed = event?.payload?.changed;
     if (event?.event === "notification:created") {
@@ -229,6 +234,8 @@ function MerchantWorkspaceContent() {
               <select
                   aria-label="Select merchant section"
                   value={view}
+                  onFocus={prefetchServicesView}
+                  onPointerDown={prefetchServicesView}
                 onChange={event => {
                   const nextView = event.target.value as View;
                   if (nextView === "services") setLocation(merchantSectionHref(nextView, activeBusinessId));
