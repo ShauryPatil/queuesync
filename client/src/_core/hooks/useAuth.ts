@@ -39,21 +39,12 @@ export function useAuth(options?: UseAuthOptions) {
       throw error;
     } finally {
       await supabase?.auth.signOut().catch(() => undefined);
-      // Clear the Preview token and Supabase browser session as well as the
-      // QueueSync HTTP-only cookie cleared by the logout mutation.
-      try {
-        sessionStorage.removeItem("manus-cookie");
-      } catch {}
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
     }
   }, [logoutMutation, utils]);
 
   const state = useMemo(() => {
-    localStorage.setItem(
-      "manus-runtime-user-info",
-      JSON.stringify(meQuery.data)
-    );
     return {
       user: meQuery.data ?? null,
       loading: meQuery.isLoading || logoutMutation.isPending,
@@ -75,7 +66,7 @@ export function useAuth(options?: UseAuthOptions) {
     if (typeof window === "undefined") return;
     if (redirectPath && window.location.pathname === redirectPath) return;
 
-    // Navigate at this moment only. startLogin() mints the nonce + cookie itself.
+    // Navigate only after the auth guard confirms there is no active session.
     if (redirectPath) {
       window.location.href = redirectPath;
     } else {
