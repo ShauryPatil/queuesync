@@ -1,4 +1,4 @@
-import { and, asc, avg, count, desc, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -229,7 +229,27 @@ export async function isBusinessOpenNow(businessId: string) {
 
 export async function listSlots(businessId: string, from: Date, to: Date, serviceId?: string) {
   const db = await requireDb();
-  const conditions = [eq(slots.businessId, businessId), gte(slots.startsAt, from), lte(slots.endsAt, to), eq(slots.status, "available")];
+  const conditions = [
+    eq(slots.businessId, businessId),
+    gte(slots.startsAt, from),
+    lte(slots.endsAt, to),
+    eq(slots.status, "available"),
+    eq(resources.businessId, businessId),
+    eq(resources.isPublic, "yes"),
+    notInArray(resources.status, ["offline", "maintenance"]),
+    sql`(
+      SELECT COUNT(*)
+      FROM ${bookings}
+      WHERE ${bookings.resourceId} = ${slots.resourceId}
+        AND ${bookings.status} IN ('pending', 'confirmed')
+        AND ${bookings.startsAt} < ${slots.endsAt}
+        AND ${bookings.endsAt} > ${slots.startsAt}
+    ) < LEAST(${slots.capacity}, ${resources.capacity})`,
+    or(
+      isNull(slots.serviceId),
+      and(eq(services.businessId, businessId), eq(services.status, "active")),
+    ),
+  ];
   if (serviceId) conditions.push(eq(slots.serviceId, serviceId));
   return db.select({ slot: slots, resource: resources, service: services }).from(slots).innerJoin(resources, eq(resources.id, slots.resourceId)).leftJoin(services, eq(services.id, slots.serviceId)).where(and(...conditions)).orderBy(asc(slots.startsAt));
 }

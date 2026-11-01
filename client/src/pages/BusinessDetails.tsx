@@ -29,7 +29,7 @@ import {
 import { CustomerExperienceSurface } from "@/components/ExperienceSurface";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { ServiceIntakeField } from "../../../shared/types";
+import type { QueueSnapshot, ServiceIntakeField } from "../../../shared/types";
 
 function BusinessDetailsContent() {
   const [, params] = useRoute("/business/:businessId");
@@ -39,6 +39,9 @@ function BusinessDetailsContent() {
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     null
   );
+  const [journey, setJourney] = useState<"booking" | "queue" | null>(null);
+  const [queueConfirmation, setQueueConfirmation] =
+    useState<QueueSnapshot | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<{
     id: string;
     resourceId: string;
@@ -87,6 +90,7 @@ function BusinessDetailsContent() {
   const join = trpc.queue.join.useMutation({
     onSuccess: result => {
       sessionStorage.setItem("queuesync-active-business", businessId);
+      setQueueConfirmation(result.snapshot);
       toast.success(
         `You joined the live queue. Position ${result.snapshot.position ?? "updated"}.`
       );
@@ -136,6 +140,22 @@ function BusinessDetailsContent() {
           assignment.resource.status === "available"
       )?.resource.id
     : undefined;
+  const availableSlots = (slots.data ?? []).filter(
+    ({ resource }) =>
+      resource.status !== "offline" && resource.status !== "maintenance"
+  );
+  const chooseService = (serviceId: string | null) => {
+    setSelectedServiceId(serviceId);
+    setSelectedSlot(null);
+    setConfirmation(null);
+    setQueueConfirmation(null);
+    setJourney(null);
+  };
+  const chooseJourney = (nextJourney: "booking" | "queue") => {
+    setJourney(nextJourney);
+    setConfirmation(null);
+    setQueueConfirmation(null);
+  };
   return (
     <PageShell>
       <main className="py-6 sm:py-10 lg:py-12">
@@ -146,7 +166,7 @@ function BusinessDetailsContent() {
           <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
           Back to businesses
         </Link>
-        <div className="mt-5 grid gap-6 lg:mt-7 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,.7fr)] lg:gap-8">
+        <div className="mx-auto mt-5 max-w-5xl space-y-6 lg:mt-7 lg:space-y-8">
           <section className="min-w-0">
             <MotionReveal>
               <div className="business-hero-record surface-card relative overflow-hidden rounded-[1.8rem] p-6 sm:p-8">
@@ -196,23 +216,36 @@ function BusinessDetailsContent() {
               <MotionReveal delay={0.04} className="mt-7">
                 <div className="flex items-end justify-between gap-3">
                   <div>
-                    <div className="section-kicker">Services</div>
+                    <div className="section-kicker">Step 1 · Service</div>
                     <h2 className="display-font mt-3 text-3xl font-bold tracking-[-.045em]">
-                      Choose what you need.
+                      What do you need?
                     </h2>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Choose a service, or select no preference to see every available time.
+                    </p>
                   </div>
                   <Badge variant="secondary">{services.length} available</Badge>
                 </div>
                 <MotionStagger className="mt-5 grid gap-3 sm:grid-cols-2">
+                  <MotionItem>
+                    <button
+                      type="button"
+                      aria-pressed={selectedServiceId === null}
+                      onClick={() => chooseService(null)}
+                      className={`surface-card w-full rounded-[1.35rem] p-5 text-left transition-all ${selectedServiceId === null ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
+                    >
+                      <p className="font-bold">No preference</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Browse all published times or join without a service.
+                      </p>
+                    </button>
+                  </MotionItem>
                   {services.map(service => (
                     <MotionItem key={service.id}>
                       <button
                         type="button"
                         aria-pressed={selectedServiceId === service.id}
-                        onClick={() => {
-                          setSelectedServiceId(service.id);
-                          setSelectedSlot(null);
-                        }}
+                        onClick={() => chooseService(service.id)}
                         className={`surface-card w-full rounded-[1.35rem] p-5 text-left transition-all ${selectedServiceId === service.id ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
@@ -239,83 +272,117 @@ function BusinessDetailsContent() {
                 </MotionStagger>
               </MotionReveal>
             ) : null}
-            <MotionReveal delay={0.05} className="mt-9">
-              <div className="flex min-w-0 items-end justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="section-kicker">Available resources</div>
-                  <h2 className="display-font mt-3 break-words text-[clamp(1.7rem,6vw,1.875rem)] font-bold leading-[1.08] tracking-[-.045em]">
-                    Choose the service context.
-                  </h2>
-                </div>
-                <Radio className="mb-1 h-5 w-5 shrink-0 text-primary" />
+            <section className="surface-card rounded-[1.35rem] p-4 sm:p-5">
+              <p className="section-kicker">Step {services.length ? 2 : 1} · Visit type</p>
+              <h2 className="display-font mt-2 text-2xl font-bold tracking-[-.04em]">
+                How would you like to visit?
+              </h2>
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  aria-pressed={journey === "booking"}
+                  onClick={() => chooseJourney("booking")}
+                  className={`surface-card flex min-h-24 items-center justify-between gap-4 rounded-2xl p-4 text-left transition-all hover:-translate-y-px hover:border-primary/40 ${journey === "booking" ? "border-primary bg-primary/8 ring-2 ring-primary/15" : ""}`}
+                >
+                  <span>
+                    <span className="block font-bold">Book ahead</span>
+                    <span className="mt-1 block text-sm text-muted-foreground">
+                      Pick a published time and resource.
+                    </span>
+                  </span>
+                  <CalendarDays className="h-5 w-5 shrink-0 text-primary" />
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={journey === "queue"}
+                  onClick={() => chooseJourney("queue")}
+                  className={`surface-card flex min-h-24 items-center justify-between gap-4 rounded-2xl p-4 text-left transition-all hover:-translate-y-px hover:border-primary/40 ${journey === "queue" ? "border-primary bg-primary/8 ring-2 ring-primary/15" : ""}`}
+                >
+                  <span>
+                    <span className="block font-bold">Join the live queue</span>
+                    <span className="mt-1 block text-sm text-muted-foreground">
+                      Join the current queue; service choice is optional.
+                    </span>
+                  </span>
+                  <Radio className="h-5 w-5 shrink-0 text-primary" />
+                </button>
               </div>
-              <MotionStagger className="mt-5 grid gap-3 sm:grid-cols-2">
-                {resources.length ? (
-                  resources.map(resource => (
-                    <MotionItem key={resource.id}>
-                      <article className="surface-card group rounded-[1.35rem] p-5 transition-transform duration-200 hover:-translate-y-1">
-                        <div className="flex min-w-0 items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="truncate font-bold">
-                              {resource.name}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                              {resource.resourceType}
-                            </p>
-                          </div>
-                          <Badge
-                            variant={
-                              resource.status === "available"
-                                ? "default"
-                                : "secondary"
-                            }
-                            className="h-fit shrink-0 capitalize"
-                          >
-                            {resource.status.replace("_", " ")}
-                          </Badge>
-                        </div>
-                        <p className="mt-6 border-t pt-4 text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">
-                          Configured duration{" "}
-                          <span className="ml-1 text-foreground">
-                            {resource.configuredServiceDurationMinutes} min
-                          </span>
-                        </p>
-                      </article>
-                    </MotionItem>
-                  ))
-                ) : (
-                  <div className="empty-illustration rounded-[1.35rem] border border-dashed bg-card/65 p-7 text-sm leading-6 text-muted-foreground sm:col-span-2">
-                    This business has not published customer-facing resources
-                    yet.
+            </section>
+
+            {journey === "booking" ? (
+              <BookingPanel
+                selectedSlot={selectedSlot}
+                setSelectedSlot={setSelectedSlot}
+                slots={{
+                  isLoading: slots.isLoading,
+                  isError: slots.isError,
+                  data: availableSlots,
+                  refetch: slots.refetch,
+                }}
+                isAuthenticated={isAuthenticated}
+                book={book}
+                businessId={businessId}
+                serviceId={selectedServiceId ?? undefined}
+                confirmation={confirmation}
+                onBookAnother={() => setConfirmation(null)}
+              />
+            ) : null}
+
+            {journey === "queue" ? (
+              queueConfirmation ? (
+                <QueueJoinConfirmation
+                  snapshot={queueConfirmation}
+                  onBack={() => {
+                    setQueueConfirmation(null);
+                    setJourney(null);
+                  }}
+                />
+              ) : (
+                <QueueJoinPanel
+                  isAuthenticated={isAuthenticated}
+                  join={join}
+                  businessId={businessId}
+                  serviceId={selectedServiceId ?? undefined}
+                  resourceId={selectedServiceResourceId}
+                  serviceName={selectedService?.name}
+                  intakeFields={selectedService?.intakeFields ?? []}
+                  schedules={schedules}
+                  timeZone={business.timezone}
+                />
+              )
+            ) : null}
+
+            <details className="surface-card rounded-[1.35rem] p-4 sm:p-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-bold marker:hidden">
+                <span>
+                  <span className="block">Resources and access</span>
+                  <span className="mt-1 block text-sm font-normal text-muted-foreground">
+                    See the public resources used for published times.
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </summary>
+              <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2">
+                {resources.length ? resources.map(resource => (
+                  <article key={resource.id} className="rounded-xl border bg-background/50 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate font-bold">{resource.name}</p>
+                        <p className="mt-1 text-sm text-muted-foreground">{resource.resourceType}</p>
+                      </div>
+                      <Badge variant={resource.status === "available" ? "default" : "secondary"} className="shrink-0 capitalize">
+                        {resource.status.replace("_", " ")}
+                      </Badge>
+                    </div>
+                  </article>
+                )) : (
+                  <div className="empty-illustration rounded-xl border border-dashed bg-card/65 p-5 text-sm leading-6 text-muted-foreground sm:col-span-2">
+                    This business has not published customer-facing resources yet.
                   </div>
                 )}
-              </MotionStagger>
-            </MotionReveal>
+              </div>
+            </details>
           </section>
-          <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-            <BookingPanel
-              selectedSlot={selectedSlot}
-              setSelectedSlot={setSelectedSlot}
-              slots={slots}
-              isAuthenticated={isAuthenticated}
-              book={book}
-              businessId={businessId}
-              serviceId={selectedServiceId ?? undefined}
-              confirmation={confirmation}
-              onBookAnother={() => setConfirmation(null)}
-            />
-            <QueueJoinPanel
-              isAuthenticated={isAuthenticated}
-              join={join}
-              businessId={businessId}
-              serviceId={selectedServiceId ?? undefined}
-              resourceId={selectedServiceResourceId}
-              serviceName={selectedService?.name}
-              intakeFields={selectedService?.intakeFields ?? []}
-              schedules={schedules}
-              timeZone={business.timezone}
-            />
-          </aside>
         </div>
       </main>
     </PageShell>
@@ -362,7 +429,7 @@ type PublicSlotRow = {
     startsAt: Date;
     endsAt: Date;
   };
-  resource: { name: string };
+  resource: { name: string; status: string };
   service: { name: string } | null;
 };
 
@@ -391,7 +458,12 @@ function BookingPanel({
     startsAt: Date;
     endsAt: Date;
   }) => void;
-  slots: { isLoading: boolean; data?: PublicSlotRow[] };
+  slots: {
+    isLoading: boolean;
+    isError: boolean;
+    data?: PublicSlotRow[];
+    refetch: () => Promise<unknown>;
+  };
   isAuthenticated: boolean;
   book: ReturnType<typeof trpc.bookings.create.useMutation>;
   businessId: string;
@@ -478,6 +550,13 @@ function BookingPanel({
               />
             ))}
           </div>
+        ) : slots.isError ? (
+          <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">
+            Availability could not be loaded. Check your connection and try again.
+            <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => void slots.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : slots.data?.length ? (
           slots.data.slice(0, 8).map(({ slot, resource, service }) => (
             <button
@@ -511,7 +590,7 @@ function BookingPanel({
           ))
         ) : (
           <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">
-            No published booking slots are available yet.
+            No bookable times are available right now. Try another service or check again later.
           </div>
         )}
       </div>
@@ -544,6 +623,45 @@ function BookingPanel({
           Choose a time to continue to confirmation.
         </p>
       )}
+    </section>
+  );
+}
+
+function QueueJoinConfirmation({
+  snapshot,
+  onBack,
+}: {
+  snapshot: QueueSnapshot;
+  onBack: () => void;
+}) {
+  return (
+    <section className="surface-card rounded-[1.55rem] border-primary/25 p-5 sm:p-6" aria-live="polite">
+      <span className="signal-orb h-11 w-11">
+        <CheckCircle2 className="h-5 w-5" />
+      </span>
+      <p className="section-kicker mt-4">Queue entry saved</p>
+      <h2 className="display-font mt-2 text-2xl font-bold tracking-[-.04em]">
+        You’re in the live queue.
+      </h2>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border bg-secondary/50 p-4">
+          <p className="text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">Position</p>
+          <p className="mt-1 text-2xl font-bold">{snapshot.position === null ? "Updating" : `#${snapshot.position}`}</p>
+        </div>
+        <div className="rounded-xl border bg-secondary/50 p-4">
+          <p className="text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">Estimated wait</p>
+          <p className="mt-1 font-semibold">{snapshot.estimatedWait.message}</p>
+        </div>
+      </div>
+      <p className="mt-3 text-sm text-muted-foreground">
+        Current status: <span className="font-semibold capitalize text-foreground">{snapshot.status.replace("_", " ")}</span>
+      </p>
+      <div className="mt-5 grid gap-2 sm:grid-cols-2">
+        <Button asChild>
+          <Link href="/live-queue">Track my queue</Link>
+        </Button>
+        <Button type="button" variant="outline" onClick={onBack}>Back to options</Button>
+      </div>
     </section>
   );
 }
