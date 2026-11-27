@@ -33,7 +33,7 @@ export default function SignIn() {
       if (result.error) throw result.error;
       if (result.data.session?.access_token) {
         await exchangeSupabaseSession(result.data.session.access_token);
-        window.location.assign("/");
+        window.location.assign(window.QueueSyncDesktop?.isDesktop ? "/merchant" : "/");
         return;
       }
       setConfirmationRequired(true);

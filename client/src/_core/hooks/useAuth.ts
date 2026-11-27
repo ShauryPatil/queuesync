@@ -2,6 +2,7 @@ import { startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
 import { TRPCClientError } from "@trpc/client";
 import { supabase } from "@/lib/supabase";
+import { clearDesktopOfflineCache } from "@/lib/desktopOfflineCache";
 import { useCallback, useEffect, useMemo } from "react";
 
 type UseAuthOptions = {
@@ -38,6 +39,7 @@ export function useAuth(options?: UseAuthOptions) {
       }
       throw error;
     } finally {
+      await clearDesktopOfflineCache();
       await supabase?.auth.signOut().catch(() => undefined);
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();

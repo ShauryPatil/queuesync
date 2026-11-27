@@ -136,7 +136,7 @@ export default function MerchantServices() {
       </div>
     );
   if (!isAuthenticated) return <Gate />;
-  if (businesses.isError) return <div className="grid min-h-screen place-items-center mesh-bg p-5"><section role="alert" className="surface-card max-w-md rounded-2xl p-6"><h1 className="text-lg font-bold">Services could not load</h1><p className="mt-2 text-sm text-muted-foreground">{businesses.error.message}</p><Button className="mt-4" onClick={() => void businesses.refetch()}>Try again</Button></section></div>;
+  if (businesses.isError && !businesses.data) return <div className="grid min-h-screen place-items-center mesh-bg p-5"><section role="alert" className="surface-card max-w-md rounded-2xl p-6"><h1 className="text-lg font-bold">Services could not load</h1><p className="mt-2 text-sm text-muted-foreground">{businesses.error.message}</p><Button className="mt-4" onClick={() => void businesses.refetch()}>Try again</Button></section></div>;
   if (!businessId) return <NoBusiness />;
 
   return (
@@ -211,7 +211,7 @@ export default function MerchantServices() {
             <div className="mt-5 space-y-3">
               {catalog.isLoading ? (
                 <div className="h-32 animate-pulse rounded-xl bg-muted" />
-              ) : catalog.isError ? (
+              ) : catalog.isError && !catalog.data ? (
                 <div role="alert" className="rounded-xl border border-destructive/35 bg-destructive/5 p-4">
                   <p className="text-sm font-bold">Service catalog could not load.</p>
                   <p className="mt-1 text-sm text-muted-foreground">{catalog.error.message}</p>
@@ -480,7 +480,7 @@ export default function MerchantServices() {
                 title="Publish service slot"
                 detail="Make a persisted service bookable on an assigned resource."
               />
-              {resources.isError ? <div role="alert" className="mt-4 rounded-xl border border-destructive/35 bg-destructive/5 p-3 text-sm"><p className="font-bold">Resources could not load.</p><p className="mt-1 text-muted-foreground">{resources.error.message}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void resources.refetch()}>Retry resources</Button></div> : null}
+              {resources.isError && !resources.data ? <div role="alert" className="mt-4 rounded-xl border border-destructive/35 bg-destructive/5 p-3 text-sm"><p className="font-bold">Resources could not load.</p><p className="mt-1 text-muted-foreground">{resources.error.message}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void resources.refetch()}>Retry resources</Button></div> : null}
               <div className="mt-5 grid gap-3">
                 <ServiceSelect
                   services={catalog.data?.services ?? []}

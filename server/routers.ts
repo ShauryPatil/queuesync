@@ -1,7 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { createClient } from "@supabase/supabase-js";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { ENV } from "./_core/env";
 import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import * as db from "./db";
@@ -442,6 +444,42 @@ export const appRouter = router({
   profile: router({
     get: protectedProcedure.query(({ ctx }) => db.getProfile(ctx.user.id)),
     update: protectedProcedure.input(z.object({ displayName: z.string().min(2).max(160).optional(), phone: z.string().max(40).optional() })).mutation(({ ctx, input }) => db.updateProfile(ctx.user.id, input)),
+    deleteAccount: protectedProcedure.mutation(async ({ ctx }) => {
+      const authUserId = /^supabase:([0-9a-f-]{36})$/i.exec(ctx.user.openId)?.[1];
+      if (!authUserId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only a QueueSync account connected to Supabase can be deleted here." });
+      if (!ENV.supabaseUrl || !ENV.supabaseServiceRoleKey) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Account deletion is not configured on this deployment. Set the server-only SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY environment variable." });
+
+      const supabaseAdmin = createClient(ENV.supabaseUrl, ENV.supabaseServiceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+      const { error } = await supabaseAdmin.auth.admin.deleteUser(authUserId);
+      if (error && error.status !== 404 && error.code !== "user_not_found") {
+        console.error("[Account] Supabase user deletion failed", error.message);
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "QueueSync could not delete the sign-in account. No QueueSync account data was removed." });
+      }
+
+      const deleted = await db.deleteQueueSyncAccount(ctx.user.id);
+      ctx.res.clearCookie(COOKIE_NAME, { ...getSessionCookieOptions(ctx.req), maxAge: -1 });
+
+      for (const businessId of deleted.suspendedBusinessIds) {
+        emitPublicBusinessEvent(event("resource:updated", businessId, { catalog: "business" }));
+      }
+      const notices: Promise<unknown>[] = [];
+      for (const booking of deleted.cancelledBookings) {
+        const update = event("booking:updated", booking.businessId, { booking });
+        notices.push(emitMerchantEvent(update));
+        if (booking.customerId !== ctx.user.id) {
+          notices.push(publishNotification({ userId: booking.customerId, businessId: booking.businessId, type: "booking_cancelled", title: "Booking cancelled", message: "This booking was cancelled because the customer or business account is no longer active.", metadata: { bookingId: booking.id } }));
+        }
+      }
+      for (const queueEntry of deleted.cancelledQueueEntries) {
+        const update = event("queue:cancelled", queueEntry.businessId, { queueEntry, snapshot: null });
+        notices.push(emitMerchantEvent(update));
+        if (queueEntry.customerId !== ctx.user.id) {
+          notices.push(publishNotification({ userId: queueEntry.customerId, businessId: queueEntry.businessId, type: "queue_cancelled", title: "Queue entry cancelled", message: "The business or account connected to this queue entry is no longer active.", metadata: { queueEntryId: queueEntry.id } }));
+        }
+      }
+      await Promise.allSettled(notices);
+      return { success: true };
+    }),
   }),
   history: router({
     list: protectedProcedure.input(z.object({ businessId: z.string() })).query(async ({ ctx, input }) => {

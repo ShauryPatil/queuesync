@@ -7,6 +7,7 @@ import superjson from "superjson";
 import App from "./App";
 import { startLogin } from "./const";
 import { exchangeSupabaseSession, isSupabaseConfigured, supabase } from "./lib/supabase";
+import { hydrateDesktopOfflineCache, persistDesktopOfflineCache } from "./lib/desktopOfflineCache";
 import "./index.css";
 
 const queryClient = new QueryClient({
@@ -53,6 +54,9 @@ const trpcClient = trpc.createClient({
       url: `${(import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, "")}/api/trpc`,
       transformer: superjson,
       fetch(input, init) {
+        if (window.QueueSyncDesktop?.isDesktop && !navigator.onLine) {
+          return Promise.reject(new Error("QueueSync is offline. The merchant workspace is read-only until the connection returns."));
+        }
         return globalThis.fetch(input, {
           ...(init ?? {}),
           credentials: "include",
@@ -63,13 +67,20 @@ const trpcClient = trpc.createClient({
 });
 
 async function bootstrap() {
+  let sessionAccessToken: string | null = null;
   if (isSupabaseConfigured && supabase) {
     // Magic-link callbacks are parsed by Supabase before the app's auth query runs.
     const { data, error } = await supabase.auth.getSession();
     if (error) console.error("[Auth] Could not restore Supabase session", error.message);
-    if (data.session?.access_token) {
+    sessionAccessToken = data.session?.access_token ?? null;
+    if (data.session?.user.id && window.QueueSyncDesktop?.isDesktop) {
+      const userId = `supabase:${data.session.user.id}`;
+      await hydrateDesktopOfflineCache(queryClient, userId);
+      persistDesktopOfflineCache(queryClient, userId);
+    }
+    if (sessionAccessToken && navigator.onLine) {
       try {
-        await exchangeSupabaseSession(data.session.access_token);
+        await exchangeSupabaseSession(sessionAccessToken);
       } catch (syncError) {
         console.error("[Auth] Could not establish QueueSync session", syncError instanceof Error ? syncError.message : "unknown error");
       }

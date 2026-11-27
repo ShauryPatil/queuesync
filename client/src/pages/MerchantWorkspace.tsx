@@ -53,6 +53,7 @@ import {
 import { DesktopOperationsRibbon } from "@/components/DesktopOperationsRibbon";
 import { QueueStageColorSettings } from "@/components/QueueStageColorSettings";
 import { QueuePrioritySettings } from "@/components/QueuePrioritySettings";
+import { DeleteAccountAction } from "@/components/DeleteAccountAction";
 import { resolveQueueStageColors } from "@shared/queueStageColors";
 import { Link, useLocation } from "wouter";
 import { MerchantSectionNavigation, merchantSectionHref, merchantSections, type MerchantSectionId, useMerchantServicesPrefetch } from "@/components/MerchantSectionNavigation";
@@ -147,7 +148,7 @@ function MerchantWorkspaceContent() {
   if (authError && !isAuthenticated) return <WorkspaceFailure detail={authError.message} onRetry={() => void refresh()} />;
   if (!isAuthenticated) return <MerchantGate />;
   if (businesses.isLoading) return <WorkspaceLoading />;
-  if (businesses.isError) return <WorkspaceFailure detail={businesses.error.message} onRetry={() => void businesses.refetch()} />;
+  if (businesses.isError && !businesses.data) return <WorkspaceFailure detail={businesses.error.message} onRetry={() => void businesses.refetch()} />;
   if (!activeBusinessId)
     return (
       <Onboarding
@@ -214,34 +215,18 @@ function MerchantWorkspaceContent() {
                 <ThemeControl iconOnly />
                 <Button asChild variant="outline" size="sm"><Link href="/">Exit</Link></Button>
               </div>
-              <div className="col-span-2 grid grid-cols-[3rem_minmax(0,1fr)] gap-2">
-                <div className="relative min-w-0">
-                  <Building2 aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary" />
-                  <select
-                    aria-label={`Select active business${active?.business.name ? `, current business ${active.business.name}` : ""}`}
-                    title={active?.business.name}
-                    value={activeBusinessId}
-                    onChange={event => setBusinessId(event.target.value)}
-                    className="field-polish min-h-10 w-full appearance-none border bg-card px-2 text-xs font-bold text-transparent"
-                  >
-                    {businesses.data?.map(item => (
-                      <option key={item.business.id} value={item.business.id} className="text-foreground">
-                        {item.business.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              <select
+              <div className="col-span-2">
+                <select
                   aria-label="Select merchant section"
                   value={view}
                   onFocus={prefetchServicesView}
                   onPointerDown={prefetchServicesView}
-                onChange={event => {
-                  const nextView = event.target.value as View;
-                  if (nextView === "services") setLocation(merchantSectionHref(nextView, activeBusinessId));
-                  else navigateView(nextView);
-                }}
-                  className="field-polish min-w-0 border bg-card px-2 py-2 text-xs font-bold"
+                  onChange={event => {
+                    const nextView = event.target.value as View;
+                    if (nextView === "services") setLocation(merchantSectionHref(nextView, activeBusinessId));
+                    else navigateView(nextView);
+                  }}
+                  className="field-polish min-h-11 w-full min-w-0 border bg-card px-3 py-2 text-sm font-bold"
                 >
                   {allowedNav.map(item => (
                     <option key={item.id} value={item.id}>
@@ -650,7 +635,7 @@ function Overview({
               <span className="mt-2 block h-2.5 w-24 max-w-full rounded bg-muted-foreground/15" />
             </div>
           ))
-        ) : analytics.isError ? (
+        ) : analytics.isError && !analytics.data ? (
           <div role="alert" className="surface-card col-span-full flex flex-col gap-3 rounded-[1.35rem] p-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="font-bold">Overview metrics could not load.</p>
@@ -1684,6 +1669,7 @@ function BusinessSettings({
         businessCategory={business.category}
         settings={business.settings}
       />
+      <DeleteAccountAction className="mt-8" />
     </section>
   );
 }

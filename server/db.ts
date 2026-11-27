@@ -1,4 +1,4 @@
-import { and, asc, avg, count, desc, eq, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, avg, count, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -103,6 +103,37 @@ export async function updateProfile(userId: number, changes: { displayName?: str
   await db.update(profiles).set(changes).where(eq(profiles.userId, userId));
   if (changes.displayName !== undefined) await db.update(users).set({ name: changes.displayName }).where(eq(users.id, userId));
   return getProfile(userId);
+}
+
+export async function deleteQueueSyncAccount(userId: number) {
+  const db = await requireDb();
+  const now = new Date();
+  return db.transaction(async tx => {
+    const ownedBusinesses = await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.ownerId, userId));
+    const ownedBusinessIds = ownedBusinesses.map(({ id }) => id);
+
+    const queueConditions = [and(eq(queueEntries.customerId, userId), inArray(queueEntries.status, ["waiting", "called"]))];
+    if (ownedBusinessIds.length) {
+      queueConditions.push(and(inArray(queueEntries.businessId, ownedBusinessIds), inArray(queueEntries.status, ["waiting", "called"])));
+    }
+    const cancelledQueueEntries = await tx.update(queueEntries).set({ status: "cancelled", activeKey: null, cancelledAt: now }).where(or(...queueConditions)).returning();
+
+    const bookingConditions = [eq(bookings.customerId, userId)];
+    if (ownedBusinessIds.length) bookingConditions.push(inArray(bookings.businessId, ownedBusinessIds));
+    const cancelledBookings = await tx.update(bookings).set({ status: "cancelled", bookingCancelledAt: now, cancellationReason: "Account or business deletion" }).where(and(or(...bookingConditions), inArray(bookings.status, ["pending", "confirmed"]), gt(bookings.endsAt, now))).returning();
+
+    for (const business of ownedBusinesses) {
+      await tx.update(businesses).set({ name: "Deleted business", slug: `deleted-${business.id}`, category: "Other", description: null, address: null, area: null, phone: null, settings: null, isActive: "suspended" }).where(eq(businesses.id, business.id));
+    }
+    await tx.update(bookings).set({ notes: null }).where(eq(bookings.customerId, userId));
+    await tx.update(queueEntries).set({ notes: null, intakeResponses: {} }).where(eq(queueEntries.customerId, userId));
+    await tx.delete(notifications).where(eq(notifications.userId, userId));
+    await tx.delete(profiles).where(eq(profiles.userId, userId));
+    await tx.update(eventLogs).set({ actorId: null, metadata: null }).where(eq(eventLogs.actorId, userId));
+    await tx.update(users).set({ openId: `deleted:${nanoid()}`, name: null, email: null, loginMethod: null }).where(eq(users.id, userId));
+
+    return { cancelledBookings, cancelledQueueEntries, suspendedBusinessIds: ownedBusinessIds };
+  });
 }
 
 export async function setUserRole(userId: number, role: "customer" | "merchant" | "admin") {

@@ -167,11 +167,11 @@ function BusinessDetailsContent() {
           Back to businesses
         </Link>
         <div className="mx-auto mt-5 max-w-5xl space-y-6 lg:mt-7 lg:space-y-8">
-          <section className="min-w-0">
+          <section className="min-w-0 space-y-6">
             <MotionReveal>
-              <div className="business-hero-record surface-card relative overflow-hidden rounded-[1.8rem] p-6 sm:p-8">
+              <div className="business-hero-record surface-card relative overflow-hidden rounded-[1.8rem] p-4 sm:p-8">
                 <div className="absolute right-0 top-0 h-40 w-40 rounded-full bg-primary/10 blur-3xl" />
-                <div className="relative flex items-start justify-between gap-4">
+                <div className="relative flex min-w-0 items-start justify-between gap-3 sm:gap-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge className="rounded-lg">{business.category}</Badge>
@@ -192,7 +192,7 @@ function BusinessDetailsContent() {
                     <Sparkles className="h-5 w-5" />
                   </span>
                 </div>
-                <div className="relative mt-7 grid gap-3 border-t pt-5 text-sm text-muted-foreground sm:grid-cols-2">
+                <div className="relative mt-7 grid min-w-0 gap-3 border-t pt-5 text-sm text-muted-foreground lg:grid-cols-2">
                   <InfoRow
                     icon={MapPin}
                     label={
@@ -213,26 +213,26 @@ function BusinessDetailsContent() {
               </div>
             </MotionReveal>
             {services.length ? (
-              <MotionReveal delay={0.04} className="mt-7">
-                <div className="flex items-end justify-between gap-3">
-                  <div>
+              <MotionReveal delay={0.04}>
+                <div className="flex min-w-0 flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
+                  <div className="min-w-0">
                     <div className="section-kicker">Step 1 · Service</div>
                     <h2 className="display-font mt-3 text-3xl font-bold tracking-[-.045em]">
                       What do you need?
                     </h2>
-                    <p className="mt-2 text-sm text-muted-foreground">
+                    <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
                       Choose a service, or select no preference to see every available time.
                     </p>
                   </div>
-                  <Badge variant="secondary">{services.length} available</Badge>
+                  <Badge variant="secondary" className="shrink-0">{services.length} available</Badge>
                 </div>
-                <MotionStagger className="mt-5 grid gap-3 sm:grid-cols-2">
+                <MotionStagger className="mt-5 grid min-w-0 gap-3 lg:grid-cols-2">
                   <MotionItem>
                     <button
                       type="button"
                       aria-pressed={selectedServiceId === null}
                       onClick={() => chooseService(null)}
-                      className={`surface-card w-full rounded-[1.35rem] p-5 text-left transition-all ${selectedServiceId === null ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
+                      className={`surface-card min-w-0 w-full rounded-[1.35rem] p-4 text-left transition-all sm:p-5 ${selectedServiceId === null ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
                     >
                       <p className="font-bold">No preference</p>
                       <p className="mt-1 text-sm text-muted-foreground">
@@ -246,7 +246,7 @@ function BusinessDetailsContent() {
                         type="button"
                         aria-pressed={selectedServiceId === service.id}
                         onClick={() => chooseService(service.id)}
-                        className={`surface-card w-full rounded-[1.35rem] p-5 text-left transition-all ${selectedServiceId === service.id ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
+                        className={`surface-card min-w-0 w-full rounded-[1.35rem] p-4 text-left transition-all sm:p-5 ${selectedServiceId === service.id ? "border-primary bg-primary/8 ring-2 ring-primary/15" : "hover:-translate-y-px hover:border-primary/30"}`}
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">

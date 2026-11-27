@@ -1,20 +1,24 @@
 # QueueSync Merchant Desktop
 
-The desktop app opens QueueSync's existing merchant web experience in an Electron window. It uses the same authenticated backend and persisted business records; it does not maintain a separate operational database. Booking, queue, resource, service, notification, and analytics behavior remains in the shared web application.
+The Electron app packages the merchant renderer locally and connects to the same authenticated QueueSync API and database as the website. It does not maintain a separate operational database. When online, it encrypts a recent, account-matched snapshot of successful merchant queries using Windows-protected Electron storage. Offline, the merchant workspace can open from the packaged files and display that snapshot as read-only. Queue, booking, resource, service, and settings changes are never queued or reported as saved while disconnected. Customer web pages do not use this offline cache.
 
 ## Development
 
-Run `npm run desktop:dev`. This starts the existing development server and opens its `/merchant` route in Electron. The backend, Supabase configuration, and authentication environment variables must be configured as for the web app.
+Run `npm run desktop:dev`. This starts the existing development server and opens its `/merchant` route in Electron. Development mode requires a working local server and network; offline behavior is for packaged builds.
 
 ## Windows installer
 
-Set `QUEUESYNC_WEB_URL` to the deployed merchant route, including `/merchant`, then run `npm run desktop:build`. Example in PowerShell:
+Set `QUEUESYNC_WEB_URL` to the deployed merchant route, including `/merchant`, then run `npm run desktop:build`:
 
 ```powershell
 $env:QUEUESYNC_WEB_URL = "https://your-deployment.example/merchant"
 npm run desktop:build
 ```
 
-The build embeds only this public web URL in an ignored `desktop/runtime-config.json` file. It does not embed Supabase keys, database credentials, or other secrets. The generated NSIS installer is placed under `release/`.
+The build packages the Vite renderer and stores the public API origin in an ignored `desktop/runtime-config.json`. It does not embed database credentials, Supabase secret keys, or other server secrets. The NSIS installer is placed under `release/`.
 
-The window keeps context isolation, renderer sandboxing, web security, and Node integration disabled. Only validated notification and retry actions are exposed through the preload bridge. If the remote app cannot be reached, QueueSync shows a retry screen; it does not queue local changes or treat cached state as confirmed.
+The packaged app forwards API and Socket.IO traffic through its loopback-only local server, so the browser session remains same-origin and Vercel does not need a new CORS origin. The app still calls the hosted API; offline mode only displays previously cached merchant data. Supabase public auth settings are compiled from the local Vite environment at build time. Never add a Supabase secret or service-role key to the desktop build.
+
+The encrypted cache is tied to the signed-in Supabase account and current Windows user, expires after seven days, and is removed when the user signs out. If Windows secure storage is unavailable, the app skips saving snapshots. The packaged app listens only on `127.0.0.1:41739` to serve its local renderer.
+
+The window keeps context isolation, renderer sandboxing, and web security enabled, with Node integration disabled. The preload bridge exposes validated notification, retry, and encrypted-cache operations only to the trusted local renderer. Cached information is never treated as current availability or as a confirmed operation.
