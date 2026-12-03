@@ -24,8 +24,12 @@ import {
 } from "../drizzle/schema.postgres";
 import { calculateResourceUtilization, roundedMetric } from "./analytics-metrics";
 import type { QueueStageColors } from "../shared/queueStageColors";
+import type { BusinessPresetId } from "../shared/businessPresets";
 import { DEFAULT_QUEUE_PRIORITIES } from "../shared/queuePriorities";
 import type { QueuePriorityOption, ServiceIntakeField } from "../shared/types";
+import { selectRestaurantTable } from "./restaurant-booking";
+import { isSlotWithinRestaurantHours } from "./restaurant-availability";
+import { canTransitionBooking, type BookingLifecycleStatus } from "./booking-state";
 
 let database: ReturnType<typeof drizzle> | null = null;
 let pool: Pool | null = null;
@@ -227,14 +231,14 @@ export async function isResourceAssignedToService(resourceId: string, serviceId:
   return Boolean((await db.select({ id: resourceServices.id }).from(resourceServices).where(and(eq(resourceServices.resourceId, resourceId), eq(resourceServices.serviceId, serviceId))).limit(1))[0]);
 }
 
-export async function createService(input: { businessId: string; name: string; description?: string; durationMinutes: number; capacity: number; priceCents?: number; intakeFields?: ServiceIntakeField[] }) {
+export async function createService(input: { businessId: string; name: string; description?: string; durationMinutes: number; bufferMinutes?: number; capacity: number; priceCents?: number; intakeFields?: ServiceIntakeField[] }) {
   const db = await requireDb();
   const serviceId = nanoid(20);
   await db.insert(services).values({ id: serviceId, ...input, status: "active" });
   return (await db.select().from(services).where(eq(services.id, serviceId)).limit(1))[0];
 }
 
-export async function updateService(serviceId: string, changes: Partial<{ name: string; description: string; durationMinutes: number; capacity: number; priceCents: number | null; status: "active" | "inactive"; intakeFields: ServiceIntakeField[] }>) {
+export async function updateService(serviceId: string, changes: Partial<{ name: string; description: string; durationMinutes: number; bufferMinutes: number; capacity: number; priceCents: number | null; status: "active" | "inactive"; intakeFields: ServiceIntakeField[] }>) {
   const db = await requireDb();
   await db.update(services).set(changes).where(eq(services.id, serviceId));
   return (await db.select().from(services).where(eq(services.id, serviceId)).limit(1))[0];
@@ -258,7 +262,7 @@ export async function isBusinessOpenNow(businessId: string) {
   return schedules.some(schedule => scheduleIsOpenNow({ ...schedule, timezone: business.timezone }));
 }
 
-export async function listSlots(businessId: string, from: Date, to: Date, serviceId?: string) {
+export async function listSlots(businessId: string, from: Date, to: Date, serviceId?: string, partySize = 1, diningSection?: string) {
   const db = await requireDb();
   const conditions = [
     eq(slots.businessId, businessId),
@@ -266,34 +270,55 @@ export async function listSlots(businessId: string, from: Date, to: Date, servic
     lte(slots.endsAt, to),
     eq(slots.status, "available"),
     eq(resources.businessId, businessId),
+    sql`((SELECT ${businesses.preset} FROM ${businesses} WHERE ${businesses.id} = ${slots.businessId}) <> 'RESTAURANT' OR ${resources.capacity} >= ${partySize})`,
     eq(resources.isPublic, "yes"),
     notInArray(resources.status, ["offline", "maintenance"]),
     sql`(
       SELECT COUNT(*)
-      FROM ${bookings}
-      WHERE ${bookings.resourceId} = ${slots.resourceId}
-        AND ${bookings.status} IN ('pending', 'confirmed')
-        AND ${bookings.startsAt} < ${slots.endsAt}
-        AND ${bookings.endsAt} > ${slots.startsAt}
-    ) < LEAST(${slots.capacity}, ${resources.capacity})`,
+      FROM ${bookings} AS existing_booking
+      LEFT JOIN ${services} AS existing_service ON existing_service.id = existing_booking."serviceId"
+      WHERE existing_booking."resourceId" = ${slots.resourceId}
+        AND existing_booking."status" IN ('pending', 'confirmed', 'arrived', 'seated')
+        AND existing_booking."startsAt" < ${slots.endsAt} + (COALESCE((SELECT ${services.bufferMinutes} FROM ${services} WHERE ${services.id} = ${slots.serviceId}), 0) * interval '1 minute')
+        AND existing_booking."endsAt" + (COALESCE(existing_service."bufferMinutes", 0) * interval '1 minute') > ${slots.startsAt}
+    ) < CASE WHEN (SELECT ${businesses.preset} FROM ${businesses} WHERE ${businesses.id} = ${slots.businessId}) = 'RESTAURANT' THEN 1 ELSE LEAST(${slots.capacity}, ${resources.capacity}) END`,
     or(
       isNull(slots.serviceId),
-      and(eq(services.businessId, businessId), eq(services.status, "active")),
+      and(
+        eq(services.businessId, businessId),
+        eq(services.status, "active"),
+        sql`((SELECT ${businesses.preset} FROM ${businesses} WHERE ${businesses.id} = ${slots.businessId}) <> 'RESTAURANT' OR EXISTS (SELECT 1 FROM ${resourceServices} AS assigned_service WHERE assigned_service."resourceId" = ${slots.resourceId} AND assigned_service."serviceId" = ${slots.serviceId}))`,
+      ),
     ),
+    sql`(
+      ${slots.endsAt} - ${slots.startsAt}
+    ) >= CASE WHEN (SELECT ${businesses.preset} FROM ${businesses} WHERE ${businesses.id} = ${slots.businessId}) = 'RESTAURANT' THEN (COALESCE(${services.durationMinutes}, 0) + COALESCE(${services.bufferMinutes}, 0)) * interval '1 minute' ELSE interval '0 minute' END`,
   ];
   if (serviceId) conditions.push(eq(slots.serviceId, serviceId));
-  return db.select({ slot: slots, resource: resources, service: services }).from(slots).innerJoin(resources, eq(resources.id, slots.resourceId)).leftJoin(services, eq(services.id, slots.serviceId)).where(and(...conditions)).orderBy(asc(slots.startsAt));
+  if (diningSection) conditions.push(eq(resources.diningSection, diningSection));
+  const rows = await db.select({ slot: slots, resource: resources, service: services }).from(slots).innerJoin(resources, eq(resources.id, slots.resourceId)).leftJoin(services, eq(services.id, slots.serviceId)).where(and(...conditions)).orderBy(asc(slots.startsAt));
+  const business = await getBusinessById(businessId);
+  if (business?.preset !== "RESTAURANT") return rows;
+  const schedules = await listBusinessSchedules(businessId);
+  return rows.filter(({ slot, resource }) => isSlotWithinRestaurantHours(schedules, resource.id, slot.startsAt, slot.endsAt, business.timezone));
 }
 
-export async function createBusiness(input: { ownerId: number; name: string; slug: string; category: string; description?: string; address?: string; area?: string; phone?: string; timezone: string; defaultServiceDurationMinutes: number }) {
+export async function isSlotWithinBusinessSchedule(businessId: string, resourceId: string, startsAt: Date, endsAt: Date) {
+  const business = await getBusinessById(businessId);
+  if (business?.preset !== "RESTAURANT") return true;
+  const schedules = await listBusinessSchedules(businessId);
+  return isSlotWithinRestaurantHours(schedules, resourceId, startsAt, endsAt, business.timezone);
+}
+
+export async function createBusiness(input: { ownerId: number; name: string; slug: string; category: string; preset: BusinessPresetId; description?: string; address?: string; area?: string; phone?: string; timezone: string; defaultServiceDurationMinutes: number }) {
   const db = await requireDb();
   const businessId = nanoid(20);
-  await db.insert(businesses).values({ id: businessId, ownerId: input.ownerId, name: input.name, slug: input.slug, category: input.category, description: input.description, address: input.address, area: input.area, phone: input.phone, timezone: input.timezone, defaultServiceDurationMinutes: input.defaultServiceDurationMinutes });
+  await db.insert(businesses).values({ id: businessId, ownerId: input.ownerId, name: input.name, slug: input.slug, category: input.category, preset: input.preset, description: input.description, address: input.address, area: input.area, phone: input.phone, timezone: input.timezone, defaultServiceDurationMinutes: input.defaultServiceDurationMinutes });
   await db.insert(businessMembers).values({ businessId, userId: input.ownerId, role: "owner" });
   return getBusinessById(businessId);
 }
 
-export async function updateBusiness(businessId: string, changes: Partial<{ name: string; category: string; description: string; address: string; area: string; phone: string; timezone: string; defaultServiceDurationMinutes: number; isActive: "active" | "suspended" }>) {
+export async function updateBusiness(businessId: string, changes: Partial<{ name: string; category: string; preset: BusinessPresetId; description: string; address: string; area: string; phone: string; timezone: string; defaultServiceDurationMinutes: number; isActive: "active" | "suspended" }>) {
   const db = await requireDb();
   await db.update(businesses).set(changes).where(eq(businesses.id, businessId));
   return getBusinessById(businessId);
@@ -324,14 +349,14 @@ export async function updateBusinessQueuePriorities(businessId: string, queuePri
   return getBusinessById(businessId);
 }
 
-export async function createResource(input: { businessId: string; name: string; resourceType: string; description?: string; capacity: number; configuredServiceDurationMinutes: number; isPublic: "yes" | "no" }) {
+export async function createResource(input: { businessId: string; name: string; resourceType: string; diningSection?: string; description?: string; capacity: number; configuredServiceDurationMinutes: number; isPublic: "yes" | "no" }) {
   const db = await requireDb();
   const resourceId = nanoid(20);
-  await db.insert(resources).values({ id: resourceId, ...input, status: "available" });
+  await db.insert(resources).values({ id: resourceId, ...input, status: "available", occupied: "no" });
   return (await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1))[0];
 }
 
-export async function updateResource(resourceId: string, changes: Partial<{ name: string; resourceType: string; description: string; capacity: number; status: "available" | "busy" | "offline" | "maintenance"; configuredServiceDurationMinutes: number; isPublic: "yes" | "no" }>) {
+export async function updateResource(resourceId: string, changes: Partial<{ name: string; resourceType: string; diningSection: string | null; description: string; capacity: number; status: "available" | "busy" | "offline" | "maintenance"; configuredServiceDurationMinutes: number; isPublic: "yes" | "no" }>) {
   const db = await requireDb();
   await db.update(resources).set(changes).where(eq(resources.id, resourceId));
   return (await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1))[0];
@@ -339,7 +364,7 @@ export async function updateResource(resourceId: string, changes: Partial<{ name
 
 export async function reserveAvailableResource(resourceId: string) {
   const db = await requireDb();
-  const result = await db.update(resources).set({ status: "busy" }).where(and(eq(resources.id, resourceId), eq(resources.status, "available"))).returning({ id: resources.id });
+  const result = await db.update(resources).set({ status: "busy" }).where(and(eq(resources.id, resourceId), eq(resources.status, "available"), eq(resources.occupied, "no"))).returning({ id: resources.id });
   if (!result.length) return undefined;
   return (await db.select().from(resources).where(eq(resources.id, resourceId)).limit(1))[0];
 }
@@ -367,29 +392,104 @@ export async function getSlot(slotId: string) {
   return (await db.select().from(slots).where(eq(slots.id, slotId)).limit(1))[0];
 }
 
-export async function createBookingIfAvailable(input: { businessId: string; customerId: number; resourceId: string; serviceId?: string; slotId: string; startsAt: Date; endsAt: Date; notes?: string }) {
+export async function createBookingIfAvailable(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; slotId: string; startsAt: Date; endsAt: Date; partySize?: number; diningSection?: string; notes?: string }) {
   const db = await requireDb();
   const bookingId = nanoid(20);
   const now = new Date();
   return db.transaction(async tx => {
-    // Lock the resource first so every booking attempt for it is serialized,
-    // including attempts for overlapping slots with different slot IDs.
-    const [resource] = await tx.select().from(resources).where(and(eq(resources.id, input.resourceId), eq(resources.businessId, input.businessId))).for("update");
-    if (!resource || resource.status === "offline" || resource.status === "maintenance") return undefined;
+    const [business] = await tx.select({ preset: businesses.preset, timezone: businesses.timezone }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
+    const [anchor] = await tx.select().from(slots).where(eq(slots.id, input.slotId)).limit(1);
+    if (!anchor || anchor.businessId !== input.businessId || anchor.status !== "available" || anchor.startsAt.getTime() !== input.startsAt.getTime() || anchor.endsAt.getTime() !== input.endsAt.getTime()) return undefined;
+    const isRestaurant = business?.preset === "RESTAURANT";
+    if (!isRestaurant && !input.resourceId) return undefined;
+    if (!isRestaurant && anchor.resourceId !== input.resourceId) return undefined;
+    if (input.serviceId && anchor.serviceId !== input.serviceId) return undefined;
+    const partySize = input.partySize ?? 1;
+    const serviceId = input.serviceId ?? anchor.serviceId ?? undefined;
+    let requestedBufferMinutes = 0;
+    let persistedEndsAt = input.endsAt;
+    let reservationServiceId: string | undefined;
+    if (serviceId) {
+      const [service] = await tx.select().from(services).where(and(eq(services.id, serviceId), eq(services.businessId, input.businessId), eq(services.status, "active"))).limit(1);
+      if (!service) return undefined;
+      reservationServiceId = service.id;
+      if (isRestaurant) {
+        requestedBufferMinutes = service.bufferMinutes;
+        if (input.endsAt.getTime() - input.startsAt.getTime() < (service.durationMinutes + service.bufferMinutes) * 60_000) return undefined;
+        persistedEndsAt = new Date(input.startsAt.getTime() + service.durationMinutes * 60_000);
+      }
+    }
+    let candidates: Array<{ slotId: string; resourceId: string }>;
+    if (isRestaurant) {
+      const rows = await tx.select({ slotId: slots.id, resourceId: resources.id }).from(slots).innerJoin(resources, eq(resources.id, slots.resourceId)).where(and(
+        eq(slots.businessId, input.businessId), eq(slots.startsAt, anchor.startsAt), eq(slots.endsAt, anchor.endsAt), eq(slots.status, "available"),
+        eq(resources.businessId, input.businessId), eq(resources.isPublic, "yes"), gte(resources.capacity, partySize), notInArray(resources.status, ["offline", "maintenance"]),
+        input.diningSection ? eq(resources.diningSection, input.diningSection) : sql`true`,
+        input.resourceId ? eq(resources.id, input.resourceId) : sql`true`,
+        reservationServiceId ? eq(slots.serviceId, reservationServiceId) : isNull(slots.serviceId),
+        reservationServiceId ? sql`EXISTS (SELECT 1 FROM ${resourceServices} WHERE ${resourceServices.resourceId} = ${resources.id} AND ${resourceServices.serviceId} = ${reservationServiceId})` : sql`true`,
+      )).orderBy(asc(resources.id));
+      candidates = rows;
+    } else {
+      candidates = [{ slotId: anchor.id, resourceId: input.resourceId! }];
+    }
+    if (!candidates.length) return undefined;
 
-    const [slot] = await tx.select().from(slots).where(eq(slots.id, input.slotId)).for("update");
-    if (!slot || slot.businessId !== input.businessId || slot.resourceId !== input.resourceId || slot.status !== "available" || slot.startsAt.getTime() !== input.startsAt.getTime() || slot.endsAt.getTime() !== input.endsAt.getTime() || (slot.serviceId && slot.serviceId !== input.serviceId)) return undefined;
+    // All reservation paths acquire table/resource locks in stable ID order. This
+    // serializes automatic and explicitly addressed table bookings without a race.
+    const resourceIds = [...new Set(candidates.map(candidate => candidate.resourceId))].sort();
+    const lockedResources = await tx.select().from(resources).where(and(eq(resources.businessId, input.businessId), inArray(resources.id, resourceIds))).orderBy(asc(resources.id)).for("update");
+    const slotIds = [...new Set(candidates.map(candidate => candidate.slotId))].sort();
+    const lockedSlots = await tx.select().from(slots).where(inArray(slots.id, slotIds)).orderBy(asc(slots.id)).for("update");
+    const resourceById = new Map(lockedResources.map(resource => [resource.id, resource]));
+    const slotById = new Map(lockedSlots.map(slot => [slot.id, slot]));
+    const schedules = isRestaurant ? await tx.select().from(resourceSchedules).where(eq(resourceSchedules.businessId, input.businessId)) : [];
+    const restaurantOptions = [];
+    let chosen: { resourceId: string; slotId: string } | undefined;
+    for (const candidate of candidates) {
+      const resource = resourceById.get(candidate.resourceId);
+      const slot = slotById.get(candidate.slotId);
+      if (!resource || !slot || slot.status !== "available" || resource.status === "offline" || resource.status === "maintenance") continue;
+      if (isRestaurant && !isSlotWithinRestaurantHours(schedules, resource.id, slot.startsAt, slot.endsAt, business.timezone)) continue;
+      if (reservationServiceId && (slot.serviceId !== reservationServiceId || !await tx.select({ id: resourceServices.id }).from(resourceServices).where(and(eq(resourceServices.resourceId, resource.id), eq(resourceServices.serviceId, reservationServiceId))).limit(1).then(rows => Boolean(rows[0])))) continue;
+      const [overlap] = await tx.select({ total: count(bookings.id) }).from(bookings).where(and(
+        eq(bookings.resourceId, resource.id), inArray(bookings.status, ["pending", "confirmed", "arrived", "seated"]),
+        sql`${bookings.startsAt} < ${persistedEndsAt} + (${requestedBufferMinutes} * interval '1 minute')`,
+        sql`${bookings.endsAt} + (COALESCE((SELECT ${services.bufferMinutes} FROM ${services} WHERE ${services.id} = ${bookings.serviceId}), 0) * interval '1 minute') > ${input.startsAt}`,
+      ));
+      const concurrentCapacity = isRestaurant ? slot.capacity : Math.min(slot.capacity, resource.capacity);
+      if (isRestaurant) {
+        restaurantOptions.push({ resourceId: resource.id, slotId: slot.id, tableCapacity: resource.capacity, slotCapacity: 1, activeReservations: Number(overlap?.total ?? 0), section: resource.diningSection, active: resource.status === "available" || resource.status === "busy" });
+      } else if (Number(overlap?.total ?? 0) < concurrentCapacity) {
+        chosen = candidate;
+        break;
+      }
+    }
+    if (isRestaurant) chosen = selectRestaurantTable(restaurantOptions, partySize, input.diningSection);
+    if (!chosen) return undefined;
 
-    const [overlap] = await tx.select({ total: count(bookings.id) }).from(bookings).where(and(
-      eq(bookings.resourceId, input.resourceId),
-      inArray(bookings.status, ["pending", "confirmed"]),
-      lt(bookings.startsAt, input.endsAt),
-      sql`${bookings.endsAt} > ${input.startsAt}`,
-    ));
-    const capacity = Math.min(slot.capacity, resource.capacity);
-    if (Number(overlap?.total ?? 0) >= capacity) return undefined;
+    const initialStatus = isRestaurant ? "pending" : "confirmed";
+    await tx.insert(bookings).values({ id: bookingId, businessId: input.businessId, customerId: input.customerId, resourceId: chosen.resourceId, serviceId: reservationServiceId, slotId: chosen.slotId, startsAt: input.startsAt, endsAt: persistedEndsAt, partySize, notes: input.notes, status: initialStatus, bookingConfirmedAt: initialStatus === "confirmed" ? now : null });
+    return (await tx.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1))[0];
+  });
+}
 
-    await tx.insert(bookings).values({ id: bookingId, ...input, status: "confirmed", bookingConfirmedAt: now });
+export async function getBookingForBusiness(bookingId: string, businessId: string) {
+  const db = await requireDb();
+  return (await db.select().from(bookings).where(and(eq(bookings.id, bookingId), eq(bookings.businessId, businessId))).limit(1))[0];
+}
+
+export async function transitionRestaurantBooking(bookingId: string, businessId: string, to: BookingLifecycleStatus) {
+  const db = await requireDb();
+  return db.transaction(async tx => {
+    const [business] = await tx.select({ preset: businesses.preset }).from(businesses).where(eq(businesses.id, businessId)).limit(1);
+    if (business?.preset !== "RESTAURANT") return undefined;
+    const [booking] = await tx.select().from(bookings).where(and(eq(bookings.id, bookingId), eq(bookings.businessId, businessId))).for("update");
+    if (!booking || !canTransitionBooking(booking.status as BookingLifecycleStatus, to)) return undefined;
+    const now = new Date();
+    await tx.update(bookings).set({ status: to, bookingConfirmedAt: to === "confirmed" ? now : booking.bookingConfirmedAt, bookingCompletedAt: to === "completed" ? now : booking.bookingCompletedAt, bookingCancelledAt: to === "cancelled" ? now : booking.bookingCancelledAt, updatedAt: now }).where(eq(bookings.id, bookingId));
+    if (to === "seated") await tx.update(resources).set({ occupied: "yes", updatedAt: now }).where(and(eq(resources.id, booking.resourceId), eq(resources.businessId, businessId)));
+    if (to === "completed") await tx.update(resources).set({ occupied: "no", updatedAt: now }).where(and(eq(resources.id, booking.resourceId), eq(resources.businessId, businessId)));
     return (await tx.select().from(bookings).where(eq(bookings.id, bookingId)).limit(1))[0];
   });
 }
@@ -445,7 +545,7 @@ export async function listCustomerQueueHistory(customerId: number) {
     .limit(50);
 }
 
-export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; notes?: string; intakeResponses?: Record<string, string | boolean>; priorityLabel?: string; priorityWeight?: number }) {
+export async function createQueueEntry(input: { businessId: string; customerId: number; resourceId?: string; serviceId?: string; bookingId?: string; partySize?: number; notes?: string; intakeResponses?: Record<string, string | boolean>; priorityLabel?: string; priorityWeight?: number }) {
   const db = await requireDb();
   const queueEntryId = nanoid(20);
   await db.insert(queueEntries).values({ id: queueEntryId, ...input, activeKey: `${input.businessId}:${input.customerId}`, status: "waiting", priorityLabel: input.priorityLabel ?? "Normal", priorityWeight: input.priorityWeight ?? 0 });
@@ -476,7 +576,7 @@ export async function startQueueEntryAtomically(input: { queueEntryId: string; f
     return await db.transaction(async tx => {
       const reserved = await tx.update(resources)
         .set({ status: "busy" })
-        .where(and(eq(resources.id, input.resourceId), eq(resources.status, "available")))
+        .where(and(eq(resources.id, input.resourceId), eq(resources.status, "available"), eq(resources.occupied, "no")))
         .returning({ id: resources.id });
       if (!reserved.length) throw new AtomicStartRollback("resource_unavailable");
 
@@ -546,7 +646,7 @@ export async function getQueueEntriesAhead(businessId: string, joinedAt: Date, q
 
 export async function listAvailableResources(businessId: string, resourceId?: string) {
   const db = await requireDb();
-  return db.select().from(resources).where(resourceId ? and(eq(resources.businessId, businessId), eq(resources.id, resourceId), inArray(resources.status, ["available", "busy"])) : and(eq(resources.businessId, businessId), inArray(resources.status, ["available", "busy"])));
+  return db.select().from(resources).where(resourceId ? and(eq(resources.businessId, businessId), eq(resources.id, resourceId), inArray(resources.status, ["available", "busy"]), eq(resources.occupied, "no")) : and(eq(resources.businessId, businessId), inArray(resources.status, ["available", "busy"]), eq(resources.occupied, "no")));
 }
 
 export async function createEvent(input: { businessId?: string; actorId?: number; resourceId?: string; bookingId?: string; queueEntryId?: string; eventType: string; metadata?: Record<string, unknown> }) {

@@ -1,4 +1,5 @@
 import { index, integer, jsonb, pgSchema, serial, timestamp, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import type { BusinessPresetId } from "../shared/businessPresets";
 const runtime = pgSchema("queuesync_runtime");
 const userRole = runtime.enum("user_role", ["user", "customer", "merchant", "admin"]);
 const memberRole = runtime.enum("member_role", ["owner", "manager", "staff"]);
@@ -6,7 +7,7 @@ const businessStatus = runtime.enum("business_status", ["active", "suspended"]);
 const serviceStatus = runtime.enum("service_status", ["active", "inactive"]);
 const resourceStatus = runtime.enum("resource_status", ["available", "busy", "offline", "maintenance"]);
 const slotStatus = runtime.enum("slot_status", ["available", "blocked", "closed"]);
-const bookingStatus = runtime.enum("booking_status", ["pending", "confirmed", "cancelled", "completed", "no_show"]);
+const bookingStatus = runtime.enum("booking_status", ["pending", "confirmed", "arrived", "seated", "cancelled", "completed", "no_show"]);
 const queueStatus = runtime.enum("queue_status", ["waiting", "called", "in_service", "completed", "no_show", "cancelled"]);
 const yesNo = runtime.enum("yes_no", ["yes", "no"]);
 
@@ -37,6 +38,7 @@ export const businesses = runtime.table("businesses", {
   name: varchar("name", { length: 160 }).notNull(),
   slug: varchar("slug", { length: 180 }).notNull().unique(),
   category: varchar("category", { length: 80 }).notNull(),
+  preset: varchar("preset", { length: 20 }).$type<BusinessPresetId>().default("CUSTOM").notNull(),
   description: varchar("description", { length: 1200 }),
   address: varchar("address", { length: 500 }),
   area: varchar("area", { length: 120 }),
@@ -64,6 +66,7 @@ export const services = runtime.table("services", {
   name: varchar("name", { length: 160 }).notNull(),
   description: varchar("description", { length: 600 }),
   durationMinutes: integer("durationMinutes").default(30).notNull(),
+  bufferMinutes: integer("bufferMinutes").default(0).notNull(),
   capacity: integer("capacity").default(1).notNull(),
   priceCents: integer("priceCents"),
   intakeFields: jsonb("intakeFields").$type<Array<{ id: string; label: string; type: "text" | "email" | "phone" | "number" | "textarea" | "select" | "checkbox"; required: boolean; options?: string[] }>>().default([]).notNull(),
@@ -77,9 +80,11 @@ export const resources = runtime.table("resources", {
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
   name: varchar("name", { length: 160 }).notNull(),
   resourceType: varchar("resourceType", { length: 100 }).notNull(),
+  diningSection: varchar("diningSection", { length: 120 }),
   description: varchar("description", { length: 600 }),
   capacity: integer("capacity").default(1).notNull(),
   status: resourceStatus("status").default("available").notNull(),
+  occupied: yesNo("occupied").default("no").notNull(),
   configuredServiceDurationMinutes: integer("configuredServiceDurationMinutes").default(30).notNull(),
   isPublic: yesNo("isPublic").default("yes").notNull(),
   createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
@@ -129,6 +134,7 @@ export const bookings = runtime.table("bookings", {
   status: bookingStatus("status").default("confirmed").notNull(),
   startsAt: timestamp("startsAt", { withTimezone: true }).notNull(),
   endsAt: timestamp("endsAt", { withTimezone: true }).notNull(),
+  partySize: integer("partySize").default(1).notNull(),
   bookingCreatedAt: timestamp("bookingCreatedAt", { withTimezone: true }).defaultNow().notNull(),
   bookingConfirmedAt: timestamp("bookingConfirmedAt", { withTimezone: true }),
   bookingCancelledAt: timestamp("bookingCancelledAt", { withTimezone: true }),
@@ -149,6 +155,7 @@ export const queueEntries = runtime.table("queueEntries", {
   bookingId: varchar("bookingId", { length: 36 }).references(() => bookings.id),
   activeKey: varchar("activeKey", { length: 80 }),
   status: queueStatus("status").default("waiting").notNull(),
+  partySize: integer("partySize").default(1).notNull(),
   intakeResponses: jsonb("intakeResponses").$type<Record<string, string | boolean>>().default({}).notNull(),
   priorityLabel: varchar("priorityLabel", { length: 80 }).default("Normal").notNull(),
   priorityWeight: integer("priorityWeight").default(0).notNull(),

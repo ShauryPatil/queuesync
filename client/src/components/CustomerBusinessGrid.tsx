@@ -2,9 +2,10 @@ import { ArrowRight, Building2, MapPin } from "lucide-react";
 import { Link } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { getBusinessPreset } from "@shared/businessPresets";
 
 export type BusinessListItem = {
-  business: { id: string; name: string; category: string; area: string | null; address: string | null };
+  business: { id: string; name: string; category: string; preset?: string; area: string | null; address: string | null };
   resourceCount: number;
 };
 
@@ -38,7 +39,7 @@ export function CustomerBusinessGrid({
   return <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
     {items.map(({ business, resourceCount }) => <article key={business.id} className="h-full">
       <Link href={`/business/${business.id}`} className="business-record group block h-full rounded-[1.35rem] p-5 transition-all duration-200 hover:-translate-y-1">
-        <div className="flex items-start justify-between gap-3"><span className="signal-orb grid h-11 w-11 place-items-center"><Building2 className="h-4 w-4" /></span><Badge variant="secondary">{business.category}</Badge></div>
+        <div className="flex items-start justify-between gap-3"><span className="signal-orb grid h-11 w-11 place-items-center"><Building2 className="h-4 w-4" /></span><div className="flex flex-wrap justify-end gap-1.5"><Badge variant="secondary">{business.category}</Badge>{getBusinessPreset(business.preset).id !== "CUSTOM" ? <Badge variant="outline">{getBusinessPreset(business.preset).label}</Badge> : null}</div></div>
         <h2 className="mt-7 truncate text-lg font-bold tracking-tight">{business.name}</h2>
         <p className="mt-2 flex min-h-5 items-center gap-1.5 text-sm text-muted-foreground"><MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />{business.area || business.address || "Location details in the business view"}</p>
         <div className="mt-5 grid grid-cols-2 gap-3 border-y py-4 text-xs"><div><p className="font-extrabold tracking-[.11em] text-muted-foreground">RESOURCES</p><p className="mt-1 text-sm font-bold text-foreground">{resourceCount}</p></div><div><p className="font-extrabold tracking-[.11em] text-muted-foreground">NEXT STEP</p><p className="mt-1 text-sm font-bold text-foreground">See options</p></div></div>

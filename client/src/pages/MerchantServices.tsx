@@ -22,11 +22,13 @@ import { Brand } from "@/components/CustomerNav";
 import { ThemeControl } from "@/components/ThemeControl";
 import { MerchantSectionNavigation, merchantSections, merchantSectionHref } from "@/components/MerchantSectionNavigation";
 import type { ServiceIntakeField } from "../../../shared/types";
+import { getBusinessPreset } from "@shared/businessPresets";
 
 type ServiceForm = {
   name: string;
   description: string;
   durationMinutes: number;
+  bufferMinutes: number;
   capacity: number;
   priceCents: string;
   intakeFields: ServiceIntakeField[];
@@ -35,6 +37,7 @@ const emptyService: ServiceForm = {
   name: "",
   description: "",
   durationMinutes: 30,
+  bufferMinutes: 0,
   capacity: 1,
   priceCents: "",
   intakeFields: [],
@@ -51,6 +54,8 @@ export default function MerchantServices() {
   );
   const businessId =
     chosenBusiness ?? businesses.data?.[0]?.business.id ?? null;
+  const activeBusiness = businesses.data?.find(item => item.business.id === businessId)?.business ?? businesses.data?.[0]?.business;
+  const preset = getBusinessPreset(activeBusiness?.preset);
   const catalog = trpc.services.list.useQuery(
     { businessId: businessId ?? "" },
     { enabled: Boolean(businessId) }
@@ -61,6 +66,7 @@ export default function MerchantServices() {
   );
   const utils = trpc.useUtils();
   const [serviceForm, setServiceForm] = useState<ServiceForm>(emptyService);
+  const [editingTiming, setEditingTiming] = useState<{ serviceId: string; durationMinutes: number; bufferMinutes: number } | null>(null);
   const [editingIntake, setEditingIntake] = useState<{ serviceId: string; fields: ServiceIntakeField[] } | null>(null);
   const [assignment, setAssignment] = useState({
     serviceId: "",
@@ -244,7 +250,7 @@ export default function MerchantServices() {
                           </p>
                         ) : null}
                         <p className="mt-3 text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">
-                          {service.durationMinutes} min · capacity{" "}
+                          {service.durationMinutes} min{preset.id === "RESTAURANT" ? ` + ${service.bufferMinutes} min buffer` : ""} · capacity{" "}
                           {service.capacity}
                           {service.priceCents !== null
                             ? ` · ₹${(service.priceCents / 100).toFixed(2)}`
@@ -262,6 +268,7 @@ export default function MerchantServices() {
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setEditingTiming(current => current?.serviceId === service.id ? null : { serviceId: service.id, durationMinutes: service.durationMinutes, bufferMinutes: service.bufferMinutes })}>{editingTiming?.serviceId === service.id ? "Close timing" : "Edit timing"}</Button>
                       <Button size="sm" variant="outline" onClick={() => setEditingIntake(current => current?.serviceId === service.id ? null : { serviceId: service.id, fields: service.intakeFields ?? [] })}>
                         {editingIntake?.serviceId === service.id ? "Close form" : `Customer form (${service.intakeFields?.length ?? 0})`}
                       </Button>
@@ -288,6 +295,7 @@ export default function MerchantServices() {
                       </Button>
                       </div>
                     </div>
+                    {editingTiming?.serviceId === service.id ? <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border bg-secondary/25 p-3"><Field label="Duration (minutes)"><Input type="number" min="5" max="480" value={editingTiming.durationMinutes} onChange={event => setEditingTiming({ ...editingTiming, durationMinutes: Number(event.target.value) })} /></Field>{preset.id === "RESTAURANT" ? <Field label="Buffer (minutes)"><Input type="number" min="0" max="240" value={editingTiming.bufferMinutes} onChange={event => setEditingTiming({ ...editingTiming, bufferMinutes: Number(event.target.value) })} /></Field> : null}<Button size="sm" loading={updateService.isPending} onClick={() => updateService.mutate({ businessId, serviceId: service.id, changes: { durationMinutes: editingTiming.durationMinutes, bufferMinutes: editingTiming.bufferMinutes } }, { onSuccess: () => setEditingTiming(null) })}>Save timing</Button></div> : null}
                     {editingIntake?.serviceId === service.id ? <div className="mt-4 space-y-3"><ServiceIntakeEditor fields={editingIntake.fields} onChange={fields => setEditingIntake({ serviceId: service.id, fields })} /><Button size="sm" loading={updateService.isPending} onClick={() => updateService.mutate({ businessId, serviceId: service.id, changes: { intakeFields: editingIntake.fields } })}>Save customer form</Button></div> : null}
                   </article>
                 ))
@@ -310,6 +318,7 @@ export default function MerchantServices() {
                     name: serviceForm.name,
                     description: serviceForm.description || undefined,
                     durationMinutes: serviceForm.durationMinutes,
+                    bufferMinutes: serviceForm.bufferMinutes,
                     capacity: serviceForm.capacity,
                     priceCents: serviceForm.priceCents
                       ? Number(serviceForm.priceCents)
@@ -321,10 +330,11 @@ export default function MerchantServices() {
             >
               <PanelTitle
                 icon={Plus}
-                title="Add a service"
-                detail="Create a customer-visible offering."
+                title={`Add ${preset.serviceLabel.toLowerCase().replace(/s$/, "")}`}
+                detail="Choose a suggestion or enter your own. Save to create the real customer-visible service."
               />
               <div className="mt-5 grid gap-3">
+                {preset.suggestedServices.length ? <div className="flex flex-wrap gap-2" aria-label="Suggested service names">{preset.suggestedServices.map(name => <button key={name} type="button" onClick={() => setServiceForm(current => ({ ...current, name }))} className="rounded-full border bg-secondary/50 px-3 py-1.5 text-xs font-semibold hover:border-primary/45 hover:bg-primary/5">{name}</button>)}</div> : null}
                 <Field label="Name">
                   <Input
                     required
@@ -352,7 +362,7 @@ export default function MerchantServices() {
                     placeholder="What this service includes"
                   />
                 </Field>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   <Field label="Minutes">
                     <Input
                       required
@@ -369,6 +379,7 @@ export default function MerchantServices() {
                       }
                     />
                   </Field>
+                  {preset.id === "RESTAURANT" ? <Field label="Buffer minutes"><Input min="0" max="240" className="field-polish" type="number" value={serviceForm.bufferMinutes} onChange={event => setServiceForm({ ...serviceForm, bufferMinutes: Number(event.target.value) })} /></Field> : null}
                   <Field label="Capacity">
                     <Input
                       required

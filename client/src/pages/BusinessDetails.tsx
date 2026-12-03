@@ -30,6 +30,7 @@ import { CustomerExperienceSurface } from "@/components/ExperienceSurface";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { QueueSnapshot, ServiceIntakeField } from "../../../shared/types";
+import { getBusinessPreset, type BusinessPresetId } from "@shared/businessPresets";
 
 function BusinessDetailsContent() {
   const [, params] = useRoute("/business/:businessId");
@@ -39,12 +40,19 @@ function BusinessDetailsContent() {
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     null
   );
+  const [partySize, setPartySize] = useState(1);
+  const [diningSection, setDiningSection] = useState("");
+  const [reservationDate, setReservationDate] = useState(() => {
+    const date = new Date();
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  });
+  const [specialRequests, setSpecialRequests] = useState("");
   const [journey, setJourney] = useState<"booking" | "queue" | null>(null);
   const [queueConfirmation, setQueueConfirmation] =
     useState<QueueSnapshot | null>(null);
   const [selectedSlot, setSelectedSlot] = useState<{
     id: string;
-    resourceId: string;
+    resourceId?: string;
     serviceId?: string | null;
     startsAt: Date;
     endsAt: Date;
@@ -52,6 +60,8 @@ function BusinessDetailsContent() {
   const [confirmation, setConfirmation] = useState<{
     startsAt: Date;
     endsAt: Date;
+    status: string;
+    partySize: number;
   } | null>(null);
   const details = trpc.businesses.get.useQuery(
     { businessId },
@@ -63,6 +73,8 @@ function BusinessDetailsContent() {
       from: today,
       to: new Date(today.getTime() + 1000 * 60 * 60 * 24 * 14),
       serviceId: selectedServiceId ?? undefined,
+      partySize,
+      diningSection: diningSection || undefined,
     },
     { enabled: Boolean(businessId) }
   );
@@ -74,12 +86,13 @@ function BusinessDetailsContent() {
   }, [businessId, utils]);
   useRealtime(businessId, invalidate);
   const book = trpc.bookings.create.useMutation({
-    onSuccess: (_booking, variables) => {
-      const bookingInput = variables as { startsAt: Date; endsAt: Date };
-      toast.success("Booking confirmed and saved to your account.");
+    onSuccess: booking => {
+      toast.success(booking.status === "pending" ? "Reservation request sent." : "Booking confirmed and saved to your account.");
       setConfirmation({
-        startsAt: bookingInput.startsAt,
-        endsAt: bookingInput.endsAt,
+        startsAt: booking.startsAt,
+        endsAt: booking.endsAt,
+        status: booking.status,
+        partySize: booking.partySize,
       });
       setSelectedSlot(null);
       utils.bookings.mine.invalidate();
@@ -130,6 +143,9 @@ function BusinessDetailsContent() {
     );
   const { business, resources, schedules, services, assignments } =
     details.data;
+  const preset = getBusinessPreset(business.preset);
+  const serviceNoun = preset.id === "RESTAURANT" ? "dining service" : preset.id === "CUSTOM" ? "service" : "appointment type";
+  const visitChoice = preset.id === "RESTAURANT" ? "reservation" : preset.id === "CUSTOM" ? "visit" : "appointment";
   const selectedService = services.find(
     service => service.id === selectedServiceId
   );
@@ -140,10 +156,15 @@ function BusinessDetailsContent() {
           assignment.resource.status === "available"
       )?.resource.id
     : undefined;
-  const availableSlots = (slots.data ?? []).filter(
-    ({ resource }) =>
-      resource.status !== "offline" && resource.status !== "maintenance"
+  const availableSlots = (slots.data ?? []).filter(({ slot, resource }) =>
+    resource.status !== "offline" && resource.status !== "maintenance" &&
+    (preset.id !== "RESTAURANT" || new Date(slot.startsAt).toDateString() === new Date(`${reservationDate}T00:00:00`).toDateString()) &&
+    (!diningSection || resource.diningSection === diningSection)
   );
+  const restaurantSections = [...new Set(resources.map(resource => resource.diningSection).filter((section): section is string => Boolean(section)))].sort();
+  const displayedSlots = preset.id === "RESTAURANT"
+    ? [...new Map(availableSlots.map(row => [`${row.slot.startsAt.getTime()}-${row.slot.endsAt.getTime()}-${row.service?.name ?? "any"}`, row])).values()]
+    : availableSlots;
   const chooseService = (serviceId: string | null) => {
     setSelectedServiceId(serviceId);
     setSelectedSlot(null);
@@ -216,12 +237,12 @@ function BusinessDetailsContent() {
               <MotionReveal delay={0.04}>
                 <div className="flex min-w-0 flex-col items-start justify-between gap-3 sm:flex-row sm:items-end">
                   <div className="min-w-0">
-                    <div className="section-kicker">Step 1 · Service</div>
+                    <div className="section-kicker">Step 1 · {preset.serviceLabel}</div>
                     <h2 className="display-font mt-3 text-3xl font-bold tracking-[-.045em]">
-                      What do you need?
+                      {preset.id === "RESTAURANT" ? "What would you like to eat?" : preset.id === "CUSTOM" ? "What do you need?" : "What would you like to book?"}
                     </h2>
                     <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                      Choose a service, or select no preference to see every available time.
+                      Choose a {serviceNoun}, or select no preference to see all published times.
                     </p>
                   </div>
                   <Badge variant="secondary" className="shrink-0">{services.length} available</Badge>
@@ -273,9 +294,9 @@ function BusinessDetailsContent() {
               </MotionReveal>
             ) : null}
             <section className="surface-card rounded-[1.35rem] p-4 sm:p-5">
-              <p className="section-kicker">Step {services.length ? 2 : 1} · Visit type</p>
+              <p className="section-kicker">Step {services.length ? 2 : 1} · Choose how to continue</p>
               <h2 className="display-font mt-2 text-2xl font-bold tracking-[-.04em]">
-                How would you like to visit?
+                How would you like to continue your {visitChoice}?
               </h2>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <button
@@ -285,7 +306,7 @@ function BusinessDetailsContent() {
                   className={`surface-card flex min-h-24 items-center justify-between gap-4 rounded-2xl p-4 text-left transition-all hover:-translate-y-px hover:border-primary/40 ${journey === "booking" ? "border-primary bg-primary/8 ring-2 ring-primary/15" : ""}`}
                 >
                   <span>
-                    <span className="block font-bold">Book ahead</span>
+                    <span className="block font-bold">{preset.id === "RESTAURANT" ? "Reserve a time" : preset.id === "CUSTOM" ? "Book ahead" : "Book an appointment"}</span>
                     <span className="mt-1 block text-sm text-muted-foreground">
                       Pick a published time and resource.
                     </span>
@@ -299,7 +320,7 @@ function BusinessDetailsContent() {
                   className={`surface-card flex min-h-24 items-center justify-between gap-4 rounded-2xl p-4 text-left transition-all hover:-translate-y-px hover:border-primary/40 ${journey === "queue" ? "border-primary bg-primary/8 ring-2 ring-primary/15" : ""}`}
                 >
                   <span>
-                    <span className="block font-bold">Join the live queue</span>
+                    <span className="block font-bold">{preset.id === "RESTAURANT" ? "Join the walk-in queue" : preset.id === "CLINIC" ? "Register as a walk-in" : preset.id === "SALON" ? "Join the walk-in queue" : "Join the live queue"}</span>
                     <span className="mt-1 block text-sm text-muted-foreground">
                       Join the current queue; service choice is optional.
                     </span>
@@ -319,10 +340,22 @@ function BusinessDetailsContent() {
                   data: availableSlots,
                   refetch: slots.refetch,
                 }}
+                displayedSlots={displayedSlots}
                 isAuthenticated={isAuthenticated}
                 book={book}
                 businessId={businessId}
                 serviceId={selectedServiceId ?? undefined}
+                partySize={partySize}
+                setPartySize={setPartySize}
+                diningSection={diningSection}
+                setDiningSection={setDiningSection}
+                restaurantSections={restaurantSections}
+                restaurantSetupReady={services.length > 0 && resources.length > 0 && schedules.length > 0}
+                reservationDate={reservationDate}
+                setReservationDate={setReservationDate}
+                specialRequests={specialRequests}
+                setSpecialRequests={setSpecialRequests}
+                preset={preset.id}
                 confirmation={confirmation}
                 onBookAnother={() => setConfirmation(null)}
               />
@@ -342,6 +375,7 @@ function BusinessDetailsContent() {
                   isAuthenticated={isAuthenticated}
                   join={join}
                   businessId={businessId}
+                  preset={preset.id}
                   serviceId={selectedServiceId ?? undefined}
                   resourceId={selectedServiceResourceId}
                   serviceName={selectedService?.name}
@@ -355,9 +389,9 @@ function BusinessDetailsContent() {
             <details className="surface-card rounded-[1.35rem] p-4 sm:p-5">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 font-bold marker:hidden">
                 <span>
-                  <span className="block">Resources and access</span>
+                <span className="block">{preset.resourceLabel}</span>
                   <span className="mt-1 block text-sm font-normal text-muted-foreground">
-                    See the public resources used for published times.
+                    See the public resources used for available times.
                   </span>
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -429,7 +463,7 @@ type PublicSlotRow = {
     startsAt: Date;
     endsAt: Date;
   };
-  resource: { name: string; status: string };
+  resource: { name: string; status: string; diningSection: string | null };
   service: { name: string } | null;
 };
 
@@ -437,38 +471,62 @@ function BookingPanel({
   selectedSlot,
   setSelectedSlot,
   slots,
+  displayedSlots,
   isAuthenticated,
   book,
   businessId,
   serviceId,
+  partySize,
+  setPartySize,
+  diningSection,
+  setDiningSection,
+  restaurantSections,
+  restaurantSetupReady,
+  reservationDate,
+  setReservationDate,
+  specialRequests,
+  setSpecialRequests,
+  preset,
   confirmation,
   onBookAnother,
 }: {
   selectedSlot: {
     id: string;
-    resourceId: string;
+    resourceId?: string;
     serviceId?: string | null;
     startsAt: Date;
     endsAt: Date;
   } | null;
   setSelectedSlot: (slot: {
     id: string;
-    resourceId: string;
+    resourceId?: string;
     serviceId?: string | null;
     startsAt: Date;
     endsAt: Date;
-  }) => void;
+  } | null) => void;
   slots: {
     isLoading: boolean;
     isError: boolean;
     data?: PublicSlotRow[];
     refetch: () => Promise<unknown>;
   };
+  displayedSlots: PublicSlotRow[];
   isAuthenticated: boolean;
   book: ReturnType<typeof trpc.bookings.create.useMutation>;
   businessId: string;
   serviceId?: string;
-  confirmation: { startsAt: Date; endsAt: Date } | null;
+  partySize: number;
+  setPartySize: (size: number) => void;
+  diningSection: string;
+  setDiningSection: (section: string) => void;
+  restaurantSections: string[];
+  restaurantSetupReady: boolean;
+  reservationDate: string;
+  setReservationDate: (date: string) => void;
+  specialRequests: string;
+  setSpecialRequests: (text: string) => void;
+  preset: BusinessPresetId;
+  confirmation: { startsAt: Date; endsAt: Date; status: string; partySize: number } | null;
   onBookAnother: () => void;
 }) {
   const reducedMotion = useReducedMotion();
@@ -484,10 +542,10 @@ function BookingPanel({
             <CheckCircle2 className="h-5 w-5" />
           </span>
           <p className="mt-5 text-xs font-extrabold uppercase tracking-[.16em] text-primary-foreground/70">
-            Booking confirmed
+            {preset === "RESTAURANT" && confirmation.status === "pending" ? "Reservation request sent" : preset === "RESTAURANT" ? "Reservation confirmed" : preset === "CUSTOM" ? "Booking confirmed" : "Appointment confirmed"}
           </p>
           <h2 className="display-font mt-2 text-2xl font-bold tracking-[-.04em]">
-            Your time is reserved.
+            {preset === "RESTAURANT" && confirmation.status === "pending" ? "The restaurant will confirm your table." : preset === "RESTAURANT" ? "Your reservation is saved." : preset === "CUSTOM" ? "Your time is booked." : "Your appointment is saved."}
           </h2>
         </div>
         <div className="p-5">
@@ -501,6 +559,7 @@ function BookingPanel({
               timeStyle: "short",
             })}
           </p>
+          {preset === "RESTAURANT" ? <p className="mt-3 rounded-xl border p-4 text-sm font-semibold">{confirmation.partySize} guest{confirmation.partySize === 1 ? "" : "s"} · Status: {confirmation.status}</p> : null}
           <div className="mt-5 grid gap-2">
             <Button asChild>
               <Link href="/my-bookings">View my bookings</Link>
@@ -519,12 +578,13 @@ function BookingPanel({
           <CalendarDays className="h-4 w-4" />
         </span>
         <div>
-          <p className="font-bold">Book ahead</p>
+          <p className="font-bold">{preset === "RESTAURANT" ? "Reserve a time" : preset === "CUSTOM" ? "Book ahead" : "Book an appointment"}</p>
           <p className="text-sm text-muted-foreground">
             Reserve a verified time
           </p>
         </div>
       </div>
+      {preset === "RESTAURANT" ? <div className="mt-5 grid gap-3 sm:grid-cols-3"><label className="grid gap-2 text-sm font-semibold">Reservation date<Input type="date" min={new Date().toISOString().slice(0, 10)} max={new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10)} value={reservationDate} onChange={event => { setReservationDate(event.target.value); setSelectedSlot(null); }} /></label><label className="grid gap-2 text-sm font-semibold">Guests<Input aria-label="Number of guests" type="number" min="1" max="100" value={partySize} onChange={event => { setPartySize(Math.max(1, Math.min(100, Number(event.target.value) || 1))); setSelectedSlot(null); }} /></label><label className="grid gap-2 text-sm font-semibold">Dining area (optional)<select className="field-polish min-h-10 border px-3" value={diningSection} onChange={event => { setDiningSection(event.target.value); setSelectedSlot(null); }}><option value="">Any area</option>{restaurantSections.map(section => <option key={section} value={section}>{section}</option>)}</select></label></div> : null}
       <div className="mt-5 grid grid-cols-3 gap-1 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted-foreground">
         <span className="rounded-lg bg-secondary px-2 py-2 text-primary">
           01 Time
@@ -557,8 +617,10 @@ function BookingPanel({
               Try again
             </Button>
           </div>
-        ) : slots.data?.length ? (
-          slots.data.slice(0, 8).map(({ slot, resource, service }) => (
+        ) : preset === "RESTAURANT" && !restaurantSetupReady ? (
+          <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">This restaurant is still setting up reservations. Please check back after it publishes its services, tables, and opening hours.</div>
+        ) : displayedSlots.length ? (
+          displayedSlots.slice(0, 8).map(({ slot, resource, service }) => (
             <button
               type="button"
               key={slot.id}
@@ -566,7 +628,7 @@ function BookingPanel({
               onClick={() =>
                 setSelectedSlot({
                   id: slot.id,
-                  resourceId: slot.resourceId,
+                  resourceId: preset === "RESTAURANT" ? undefined : slot.resourceId,
                   serviceId: slot.serviceId,
                   startsAt: slot.startsAt,
                   endsAt: slot.endsAt,
@@ -582,7 +644,7 @@ function BookingPanel({
                   })}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground">
-                  {resource.name}
+                  {preset === "RESTAURANT" ? "Reservation available" : resource.name}
                   {service ? ` · ${service.name}` : ""}
                 </span>
               </span>
@@ -590,7 +652,7 @@ function BookingPanel({
           ))
         ) : (
           <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">
-            No bookable times are available right now. Try another service or check again later.
+            {preset === "RESTAURANT" ? "No suitable reservation times are available for this date and party size. Try another date or reduce the number of guests." : "No bookable times are available right now. Try another service or check again later."}
           </div>
         )}
       </div>
@@ -607,6 +669,9 @@ function BookingPanel({
                   slotId: selectedSlot.id,
                   startsAt: selectedSlot.startsAt,
                   endsAt: selectedSlot.endsAt,
+                  partySize: preset === "RESTAURANT" ? partySize : 1,
+                  diningSection: preset === "RESTAURANT" ? diningSection || undefined : undefined,
+                  notes: preset === "RESTAURANT" ? specialRequests.trim() || undefined : undefined,
                 })
               : startLogin()
           }
@@ -615,14 +680,15 @@ function BookingPanel({
           {book.isPending
             ? "Confirming booking…"
             : isAuthenticated
-              ? "Confirm booking"
-              : "Sign in to book"}
+              ? preset === "RESTAURANT" ? "Confirm reservation" : preset === "CUSTOM" ? "Confirm booking" : "Confirm appointment"
+              : preset === "RESTAURANT" ? "Sign in to reserve" : preset === "CUSTOM" ? "Sign in to book" : "Sign in to book"}
         </Button>
       ) : (
         <p className="mt-4 text-xs font-semibold text-muted-foreground">
           Choose a time to continue to confirmation.
         </p>
       )}
+      {preset === "RESTAURANT" && !confirmation ? <label className="mt-4 grid gap-2 text-sm font-semibold">Special requests (optional)<Textarea maxLength={800} value={specialRequests} onChange={event => setSpecialRequests(event.target.value)} placeholder="Allergies, accessibility, or seating notes" /></label> : null}
     </section>
   );
 }
@@ -670,6 +736,7 @@ export function QueueJoinPanel({
   isAuthenticated,
   join,
   businessId,
+  preset = "CUSTOM",
   serviceId,
   resourceId,
   serviceName,
@@ -680,6 +747,7 @@ export function QueueJoinPanel({
   isAuthenticated: boolean;
   join: ReturnType<typeof trpc.queue.join.useMutation>;
   businessId: string;
+  preset?: BusinessPresetId;
   serviceId?: string;
   resourceId?: string;
   serviceName?: string;
@@ -693,6 +761,7 @@ export function QueueJoinPanel({
   timeZone: string;
 }) {
   const [responses, setResponses] = useState<Record<string, string | boolean>>({});
+  const [walkInPartySize, setWalkInPartySize] = useState(1);
   useEffect(() => setResponses({}), [serviceId]);
   const serviceReady = !serviceId || Boolean(resourceId);
   const queueClosed =
@@ -701,15 +770,15 @@ export function QueueJoinPanel({
     ? getNextOperatingWindow(schedules, new Date(), timeZone)
     : null;
   return (
-    <form className="surface-card rounded-[1.55rem] p-5" onSubmit={event => { event.preventDefault(); if (!isAuthenticated) return startLogin(); join.mutate({ businessId, serviceId, resourceId, intakeResponses: responses }); }}>
+    <form className="surface-card rounded-[1.55rem] p-5" onSubmit={event => { event.preventDefault(); if (!isAuthenticated) return startLogin(); join.mutate({ businessId, serviceId, resourceId, partySize: preset === "RESTAURANT" ? walkInPartySize : 1, intakeResponses: responses }); }}>
       <div className="flex items-center gap-3">
         <span className="signal-orb h-10 w-10 shrink-0">
           <Radio className="h-4 w-4" />
         </span>
         <div>
-          <p className="font-bold">Need to be seen sooner?</p>
+          <p className="font-bold">{preset === "RESTAURANT" ? "Joining us without a reservation?" : preset === "CLINIC" ? "Arriving without an appointment?" : preset === "SALON" ? "Need a walk-in appointment?" : "Need to be seen sooner?"}</p>
           <p className="text-sm text-muted-foreground">
-            Join the genuine live queue
+            {preset === "RESTAURANT" ? "Join the walk-in queue" : preset === "CUSTOM" ? "Join the live queue" : "Join the appointment queue"}
           </p>
         </div>
       </div>
@@ -729,6 +798,7 @@ export function QueueJoinPanel({
           <span className="text-foreground">{serviceName}</span>
         </p>
       ) : null}
+      {preset === "RESTAURANT" ? <label className="mt-4 grid max-w-48 gap-2 text-sm font-semibold">Party size<Input aria-label="Walk-in party size" type="number" min="1" max="100" value={walkInPartySize} onChange={event => setWalkInPartySize(Math.max(1, Math.min(100, Number(event.target.value) || 1)))} /></label> : null}
       {intakeFields?.length ? <div className="mt-4 space-y-3 rounded-xl border bg-background/55 p-3">
         <div><p className="text-sm font-bold">Information for this service</p><p className="mt-1 text-xs text-muted-foreground">Only the details requested by this business are needed.</p></div>
         {intakeFields.map(field => <label key={field.id} className="grid gap-1.5 text-sm font-semibold">
@@ -750,9 +820,9 @@ export function QueueJoinPanel({
           ? "Joining queue…"
           : !serviceReady
             ? "No available service resource"
-            : isAuthenticated
-              ? "Join the queue"
-              : "Sign in to join"}
+          : isAuthenticated
+            ? preset === "RESTAURANT" || preset === "SALON" ? "Join walk-in queue" : preset === "CLINIC" ? "Register walk-in" : "Join the queue"
+            : preset === "RESTAURANT" ? "Sign in to join" : preset === "CLINIC" ? "Sign in to register" : "Sign in to join"}
         <ChevronRight className="h-4 w-4" />
       </Button>
     </form>

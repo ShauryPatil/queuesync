@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CustomerBusinessGrid } from "@/components/CustomerBusinessGrid";
 import { trpc } from "@/lib/trpc";
+import { getBusinessPreset } from "@shared/businessPresets";
 
 type BusinessSort = "name-asc" | "name-desc" | "category";
 
@@ -26,7 +27,7 @@ export default function CustomerExplore() {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     return (businesses.data ?? []).filter(({ business }) => {
       const matchesCategory = !category || business.category === category;
-      const searchableText = [business.name, business.category, business.area, business.address].filter(Boolean).join(" ").toLocaleLowerCase();
+      const searchableText = [business.name, business.category, getBusinessPreset(business.preset).label, business.area, business.address].filter(Boolean).join(" ").toLocaleLowerCase();
       return matchesCategory && (!normalizedQuery || searchableText.includes(normalizedQuery));
     });
   }, [businesses.data, category, query]);

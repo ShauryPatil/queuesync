@@ -7,6 +7,7 @@ vi.mock("./db", () => ({
   listBusinessResources: vi.fn(),
   isResourceAssignedToService: vi.fn(),
   createSlot: vi.fn(),
+  isSlotWithinBusinessSchedule: vi.fn().mockResolvedValue(true),
   createEvent: vi.fn(),
   getBusinessById: vi.fn(),
   getBusinessQueuePriorities: vi.fn().mockResolvedValue([{ id: "normal", label: "Normal", weight: 0 }, { id: "priority", label: "Priority", weight: 10 }, { id: "high-priority", label: "High priority", weight: 20 }]),
@@ -73,7 +74,7 @@ describe("QueueSync durable service and queue safety workflow", () => {
     const startsAt = new Date("2026-09-01T09:00:00Z");
     const endsAt = new Date("2026-09-01T09:30:00Z");
     vi.mocked(db.getMember).mockResolvedValue({ id: 1, businessId: "business-1", userId: 7, role: "owner", createdAt: now, updatedAt: now });
-    vi.mocked(db.getBusinessService).mockResolvedValue({ id: "service-1", businessId: "business-1", name: "Gaming session", description: null, durationMinutes: 30, capacity: 1, priceCents: null, status: "active", createdAt: now, updatedAt: now });
+    vi.mocked(db.getBusinessService).mockResolvedValue({ id: "service-1", businessId: "business-1", name: "Gaming session", description: null, durationMinutes: 30, bufferMinutes: 0, capacity: 1, priceCents: null, status: "active", createdAt: now, updatedAt: now });
     vi.mocked(db.listBusinessResources).mockResolvedValue([{ id: "resource-1", businessId: "business-1", name: "PC-01", resourceType: "Station", description: null, capacity: 1, status: "available", configuredServiceDurationMinutes: 30, isPublic: "yes", createdAt: now, updatedAt: now }]);
     vi.mocked(db.isResourceAssignedToService).mockResolvedValue(true);
     vi.mocked(db.createSlot).mockResolvedValue({ id: "slot-1", businessId: "business-1", resourceId: "resource-1", serviceId: "service-1", startsAt, endsAt, capacity: 1, status: "available", createdAt: now, updatedAt: now });

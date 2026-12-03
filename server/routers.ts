@@ -8,17 +8,20 @@ import { systemRouter } from "./_core/systemRouter";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import * as db from "./db";
 import { canTransitionQueue, transitionEvent } from "./queue-state";
+import { canTransitionBooking, type BookingLifecycleStatus } from "./booking-state";
 import { emitMerchantEvent, emitPublicBusinessEvent, emitUserEvent } from "./realtime";
 import { deriveWaitEstimate } from "./wait-time";
 import type { QueueStatus, RealtimeEventName } from "../shared/types";
 import { QUEUE_STAGE_KEYS, resolveQueueStageColors } from "../shared/queueStageColors";
 import { SERVICE_INTAKE_FIELD_TYPES } from "../shared/types";
 import { validateIntakeResponses } from "./service-intake";
+import { BUSINESS_PRESET_IDS } from "../shared/businessPresets";
 
 const businessInput = z.object({
   name: z.string().min(2).max(160),
   slug: z.string().min(3).max(180).regex(/^[a-z0-9-]+$/),
   category: z.string().min(2).max(80),
+  preset: z.enum(BUSINESS_PRESET_IDS).default("CUSTOM"),
   description: z.string().max(1200).optional(),
   address: z.string().max(500).optional(),
   area: z.string().max(120).optional(),
@@ -30,6 +33,7 @@ const businessInput = z.object({
 const resourceInput = z.object({
   name: z.string().min(2).max(160),
   resourceType: z.string().min(2).max(100),
+  diningSection: z.string().trim().min(1).max(120).optional(),
   description: z.string().max(600).optional(),
   capacity: z.number().int().min(1).max(100).default(1),
   configuredServiceDurationMinutes: z.number().int().min(5).max(480).default(30),
@@ -40,6 +44,7 @@ const serviceInput = z.object({
   name: z.string().min(2).max(160),
   description: z.string().max(600).optional(),
   durationMinutes: z.number().int().min(5).max(480).default(30),
+  bufferMinutes: z.number().int().min(0).max(240).default(0),
   capacity: z.number().int().min(1).max(100).default(1),
   priceCents: z.number().int().min(0).max(10_000_000).optional(),
   intakeFields: z.array(z.object({ id: z.string().regex(/^[a-z0-9_-]{1,64}$/), label: z.string().trim().min(1).max(100), type: z.enum(SERVICE_INTAKE_FIELD_TYPES), required: z.boolean(), options: z.array(z.string().trim().min(1).max(100)).max(20).optional() }).superRefine((field, ctx) => {
@@ -178,7 +183,7 @@ export const appRouter = router({
       if (resource.isPublic === "yes") emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
       return resource;
     }),
-    update: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string(), changes: resourceInput.partial().extend({ status: z.enum(["available", "busy", "offline", "maintenance"]).optional() }) })).mutation(async ({ ctx, input }) => {
+    update: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string(), changes: resourceInput.partial().extend({ diningSection: z.string().trim().max(120).nullable().optional(), status: z.enum(["available", "busy", "offline", "maintenance"]).optional() }) })).mutation(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       const previousResource = await getOwnedResource(input.businessId, input.resourceId);
       const resource = await db.updateResource(input.resourceId, input.changes);
@@ -243,14 +248,17 @@ export const appRouter = router({
     }),
   }),
   slots: router({
-    listPublic: publicProcedure.input(z.object({ businessId: z.string(), from: z.coerce.date(), to: z.coerce.date(), serviceId: z.string().optional() })).query(({ input }) => db.listSlots(input.businessId, input.from, input.to, input.serviceId)),
+    listPublic: publicProcedure.input(z.object({ businessId: z.string(), from: z.coerce.date(), to: z.coerce.date(), serviceId: z.string().optional(), partySize: z.number().int().min(1).max(100).default(1), diningSection: z.string().trim().min(1).max(120).optional() })).query(({ input }) => db.listSlots(input.businessId, input.from, input.to, input.serviceId, input.partySize, input.diningSection)),
     create: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string(), serviceId: z.string().optional(), startsAt: z.coerce.date(), endsAt: z.coerce.date(), capacity: z.number().int().min(1).max(100).default(1), status: z.enum(["available", "blocked", "closed"]).default("available") })).mutation(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       if (!input.serviceId) throw new TRPCError({ code: "BAD_REQUEST", message: "Create service-specific booking slots from Manage services so customer bookings retain their service context." });
+      const business = await db.getBusinessById(input.businessId);
       await getOwnedResource(input.businessId, input.resourceId);
-      await getOwnedService(input.businessId, input.serviceId);
+      const service = await getOwnedService(input.businessId, input.serviceId);
       if (!await db.isResourceAssignedToService(input.resourceId, input.serviceId)) throw new TRPCError({ code: "CONFLICT", message: "Assign this service to the selected resource before publishing a slot." });
       if (input.endsAt <= input.startsAt) throw new TRPCError({ code: "BAD_REQUEST", message: "Slot end time must be after its start time." });
+      if (business.preset === "RESTAURANT" && input.endsAt.getTime() - input.startsAt.getTime() < (service.durationMinutes + service.bufferMinutes) * 60_000) throw new TRPCError({ code: "BAD_REQUEST", message: "The published time must cover the dining service duration and buffer." });
+      if (!await db.isSlotWithinBusinessSchedule(input.businessId, input.resourceId, input.startsAt, input.endsAt)) throw new TRPCError({ code: "BAD_REQUEST", message: "This time is outside the configured restaurant opening hours or table schedule." });
       const slot = await db.createSlot(input);
       await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, eventType: "SLOT_CREATED", metadata: { slotId: slot.id } });
       if (slot.status === "available") emitPublicBusinessEvent(event("resource:updated", input.businessId, { catalog: "resource" }));
@@ -258,28 +266,47 @@ export const appRouter = router({
     }),
   }),
   bookings: router({
-    create: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string(), serviceId: z.string().optional(), slotId: z.string(), startsAt: z.coerce.date(), endsAt: z.coerce.date(), notes: z.string().max(800).optional() })).mutation(async ({ ctx, input }) => {
+    create: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string().optional(), serviceId: z.string().optional(), slotId: z.string(), startsAt: z.coerce.date(), endsAt: z.coerce.date(), partySize: z.number().int().min(1).max(100).default(1), diningSection: z.string().trim().min(1).max(120).optional(), notes: z.string().max(800).optional() })).mutation(async ({ ctx, input }) => {
       const business = await db.getBusinessById(input.businessId);
       if (!business || business.isActive !== "active") throw new TRPCError({ code: "NOT_FOUND", message: "Business is not available for booking." });
-      const resource = await getOwnedResource(input.businessId, input.resourceId);
-      if (resource.status === "offline" || resource.status === "maintenance") throw new TRPCError({ code: "CONFLICT", message: "This resource is not currently bookable." });
+      if (business.preset === "RESTAURANT" && input.resourceId) throw new TRPCError({ code: "BAD_REQUEST", message: "Tables are assigned automatically by this restaurant." });
+      if (business.preset !== "RESTAURANT" && !input.resourceId) throw new TRPCError({ code: "BAD_REQUEST", message: "Select an available resource for this booking." });
+      const resource = input.resourceId ? await getOwnedResource(input.businessId, input.resourceId) : undefined;
+      if (resource && (resource.status === "offline" || resource.status === "maintenance")) throw new TRPCError({ code: "CONFLICT", message: "This resource is not currently bookable." });
       if (input.endsAt <= input.startsAt || input.startsAt <= new Date()) throw new TRPCError({ code: "BAD_REQUEST", message: "Choose a valid future time range." });
       if (input.serviceId) {
-        await getOwnedService(input.businessId, input.serviceId);
-        if (!await db.isResourceAssignedToService(input.resourceId, input.serviceId)) throw new TRPCError({ code: "CONFLICT", message: "The selected resource cannot provide this service." });
+        const service = await getOwnedService(input.businessId, input.serviceId);
+        if (business.preset === "RESTAURANT" && input.endsAt.getTime() - input.startsAt.getTime() < (service.durationMinutes + service.bufferMinutes) * 60_000) throw new TRPCError({ code: "BAD_REQUEST", message: "This time slot is shorter than the dining service duration and buffer." });
+        if (input.resourceId && !await db.isResourceAssignedToService(input.resourceId, input.serviceId)) throw new TRPCError({ code: "CONFLICT", message: "The selected resource cannot provide this service." });
       }
       const booking = await db.createBookingIfAvailable({ ...input, customerId: ctx.user.id });
       if (!booking) throw new TRPCError({ code: "CONFLICT", message: "This booking slot is no longer available. Please choose another time." });
-      await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: input.resourceId, bookingId: booking.id, eventType: "BOOKING_CREATED" });
-      await publishNotification({ userId: ctx.user.id, businessId: input.businessId, type: "booking_confirmed", title: "Booking confirmed", message: `Your booking with ${business.name} is confirmed.`, metadata: { bookingId: booking.id } });
-      await publishBusinessNotification({ businessId: input.businessId, type: "booking_received", title: "New booking received", message: "A customer created a confirmed booking.", metadata: { bookingId: booking.id } });
+      await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: booking.resourceId, bookingId: booking.id, eventType: "BOOKING_CREATED" });
+      const isRestaurant = business.preset === "RESTAURANT";
+      await publishNotification({ userId: ctx.user.id, businessId: input.businessId, type: isRestaurant ? "reservation_pending" : "booking_confirmed", title: isRestaurant ? "Reservation request sent" : "Booking confirmed", message: isRestaurant ? `Your reservation request was sent to ${business.name}.` : `Your booking with ${business.name} is confirmed.`, metadata: { bookingId: booking.id } });
+      await publishBusinessNotification({ businessId: input.businessId, type: isRestaurant ? "reservation_received" : "booking_received", title: isRestaurant ? "New reservation request" : "New booking received", message: isRestaurant ? "A customer requested a reservation." : "A customer created a confirmed booking.", metadata: { bookingId: booking.id } });
       await emitMerchantEvent(event("booking:created", input.businessId, { booking }));
-      return booking;
+      return isRestaurant ? { ...booking, resourceId: "", slotId: null } : booking;
     }),
     mine: protectedProcedure.query(({ ctx }) => db.listCustomerBookings(ctx.user.id)),
     merchantList: protectedProcedure.input(z.object({ businessId: z.string(), from: z.coerce.date().optional(), to: z.coerce.date().optional() })).query(async ({ ctx, input }) => {
       await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
       return db.listMerchantBookings(input.businessId, input.from, input.to);
+    }),
+    transition: protectedProcedure.input(z.object({ businessId: z.string(), bookingId: z.string(), to: z.enum(["confirmed", "arrived", "seated", "completed", "cancelled", "no_show"]) })).mutation(async ({ ctx, input }) => {
+      await assertBusinessMember(ctx.user.id, ctx.user.role, input.businessId);
+      const business = await db.getBusinessById(input.businessId);
+      if (business?.preset !== "RESTAURANT") throw new TRPCError({ code: "BAD_REQUEST", message: "This reservation workflow is only enabled for restaurants." });
+      const existing = await db.getBookingForBusiness(input.bookingId, input.businessId);
+      if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "Reservation not found in this business." });
+      if (!canTransitionBooking(existing.status as BookingLifecycleStatus, input.to)) throw new TRPCError({ code: "CONFLICT", message: "That reservation status change is not allowed." });
+      const booking = await db.transitionRestaurantBooking(input.bookingId, input.businessId, input.to as BookingLifecycleStatus);
+      if (!booking) throw new TRPCError({ code: "CONFLICT", message: "The reservation changed or cannot move to that status." });
+      await db.createEvent({ businessId: input.businessId, actorId: ctx.user.id, resourceId: booking.resourceId, bookingId: booking.id, eventType: `BOOKING_${input.to.toUpperCase()}` });
+      await emitMerchantEvent(event("booking:updated", input.businessId, { booking: { id: booking.id, status: booking.status, startsAt: booking.startsAt, endsAt: booking.endsAt, partySize: booking.partySize, resourceId: booking.resourceId } }));
+      emitUserEvent(booking.customerId, event("booking:updated", input.businessId, { bookingId: booking.id, status: booking.status, startsAt: booking.startsAt, endsAt: booking.endsAt, partySize: booking.partySize }));
+      await publishNotification({ userId: booking.customerId, businessId: input.businessId, type: `reservation_${booking.status}`, title: `Reservation ${booking.status.replace("_", " ")}`, message: `Your reservation with ${business.name} is now ${booking.status.replace("_", " ")}.`, metadata: { bookingId: booking.id } });
+      return booking;
     }),
     cancel: protectedProcedure.input(z.object({ bookingId: z.string(), reason: z.string().max(500).optional() })).mutation(async ({ ctx, input }) => {
       const existing = (await db.listCustomerBookings(ctx.user.id)).find(record => record.booking.id === input.bookingId);
@@ -325,7 +352,7 @@ export const appRouter = router({
       await publishWaitTimeUpdates(entry.businessId, previousPositions);
       return { queueEntry, snapshot };
     }),
-    join: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string().optional(), serviceId: z.string().optional(), bookingId: z.string().optional(), notes: z.string().max(800).optional(), intakeResponses: intakeResponsesInput })).mutation(async ({ ctx, input }) => {
+    join: protectedProcedure.input(z.object({ businessId: z.string(), resourceId: z.string().optional(), serviceId: z.string().optional(), bookingId: z.string().optional(), partySize: z.number().int().min(1).max(100).default(1), notes: z.string().max(800).optional(), intakeResponses: intakeResponsesInput })).mutation(async ({ ctx, input }) => {
       const business = await db.getBusinessById(input.businessId);
       if (!business || business.isActive !== "active") throw new TRPCError({ code: "NOT_FOUND", message: "Business is unavailable." });
       if (!await db.isBusinessOpenNow(input.businessId)) throw new TRPCError({ code: "CONFLICT", message: "This business is currently closed to new queue entries." });
@@ -347,7 +374,7 @@ export const appRouter = router({
       const normalPriority = (await db.getBusinessQueuePriorities(input.businessId)).find(option => option.weight === 0)!;
       let queueEntry;
       try {
-        queueEntry = await db.createQueueEntry({ businessId: input.businessId, resourceId, serviceId, bookingId: input.bookingId, notes: input.notes, intakeResponses, customerId: ctx.user.id, priorityLabel: normalPriority.label, priorityWeight: normalPriority.weight });
+        queueEntry = await db.createQueueEntry({ businessId: input.businessId, resourceId, serviceId, bookingId: input.bookingId, partySize: business.preset === "RESTAURANT" ? input.partySize : 1, notes: input.notes, intakeResponses, customerId: ctx.user.id, priorityLabel: normalPriority.label, priorityWeight: normalPriority.weight });
       } catch (error) {
         if ((error as { code?: string }).code === "ER_DUP_ENTRY") throw new TRPCError({ code: "CONFLICT", message: "You already have an active queue entry for this business." });
         throw error;

@@ -55,6 +55,7 @@ import { QueueStageColorSettings } from "@/components/QueueStageColorSettings";
 import { QueuePrioritySettings } from "@/components/QueuePrioritySettings";
 import { DeleteAccountAction } from "@/components/DeleteAccountAction";
 import { resolveQueueStageColors } from "@shared/queueStageColors";
+import { BUSINESS_PRESETS, BUSINESS_PRESET_IDS, getBusinessPreset, type BusinessPresetId } from "@shared/businessPresets";
 import { Link, useLocation } from "wouter";
 import { MerchantSectionNavigation, merchantSectionHref, merchantSections, type MerchantSectionId, useMerchantServicesPrefetch } from "@/components/MerchantSectionNavigation";
 import { ThemeControl } from "@/components/ThemeControl";
@@ -269,6 +270,7 @@ function MerchantWorkspaceContent() {
                 {view === "overview" && (
                   <Overview
                     businessId={activeBusinessId}
+                    preset={active?.business.preset}
                     onNavigate={navigateView}
                     realtimeStatus={realtimeStatus}
                   />
@@ -277,10 +279,10 @@ function MerchantWorkspaceContent() {
                   <LiveQueue businessId={activeBusinessId} />
                 )}
                 {view === "resources" && (
-                  <Resources businessId={activeBusinessId} />
+                  <Resources businessId={activeBusinessId} preset={active?.business.preset} />
                 )}
                 {view === "bookings" && (
-                  <MerchantBookings businessId={activeBusinessId} />
+                  <MerchantBookings businessId={activeBusinessId} preset={active?.business.preset} />
                 )}
                 {view === "analytics" && (
                   <Analytics businessId={activeBusinessId} />
@@ -377,6 +379,7 @@ function Onboarding({ onComplete }: { onComplete: () => void }) {
     name: "",
     slug: "",
     category: "",
+    preset: "CUSTOM" as BusinessPresetId,
     area: "",
     defaultServiceDurationMinutes: 30,
   });
@@ -437,6 +440,28 @@ function Onboarding({ onComplete }: { onComplete: () => void }) {
           </div>
         </div>
         <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <FormField label="Business type">
+            <select
+              className="field-polish h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              value={form.preset}
+              onChange={event => {
+                const preset = event.target.value as BusinessPresetId;
+                const previousDefault = getBusinessPreset(form.preset).defaultCategory;
+                const nextDefault = BUSINESS_PRESETS[preset].defaultCategory;
+                setForm({
+                  ...form,
+                  preset,
+                  category: preset === "CUSTOM"
+                    ? (form.category === previousDefault ? "" : form.category)
+                    : nextDefault,
+                });
+              }}
+            >
+              {BUSINESS_PRESET_IDS.map(preset => <option key={preset} value={preset}>{BUSINESS_PRESETS[preset].label}</option>)}
+            </select>
+            <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{BUSINESS_PRESETS[form.preset].summary}</p>
+            {form.preset !== "CUSTOM" ? <p className="mt-1 text-xs leading-5 text-muted-foreground">Suggested {BUSINESS_PRESETS[form.preset].serviceLabel.toLowerCase()}: {BUSINESS_PRESETS[form.preset].suggestedServices.join(", ")}. Suggested {BUSINESS_PRESETS[form.preset].resourceLabel.toLowerCase()}: {BUSINESS_PRESETS[form.preset].suggestedResourceTypes.join(", ")}. These are setup ideas only; add your real records after creating the business.</p> : null}
+          </FormField>
           <FormField label="Business name">
             <Input
               required
@@ -544,10 +569,12 @@ function WorkspaceTitle({
 
 function Overview({
   businessId,
+  preset,
   onNavigate,
   realtimeStatus,
 }: {
   businessId: string;
+  preset?: BusinessPresetId;
   onNavigate: (view: View) => void;
   realtimeStatus: RealtimeStatus;
 }) {
@@ -561,17 +588,20 @@ function Overview({
     return { from, to };
   }, [range]);
   const analytics = trpc.analytics.get.useQuery({ businessId, ...bounds });
+  const presetDefinition = getBusinessPreset(preset);
+  const bookingMetricLabel = presetDefinition.id === "RESTAURANT" ? "Reservations" : presetDefinition.id === "CUSTOM" ? "Bookings" : "Appointments";
+  const queueMetricLabel = presetDefinition.id === "RESTAURANT" || presetDefinition.id === "SALON" ? "Walk-ins waiting" : presetDefinition.id === "CLINIC" ? "Patients waiting" : "Live queue";
   const metrics = analytics.data
     ? [
         {
-          label: "Bookings",
+          label: bookingMetricLabel,
           value: analytics.data.totalBookings,
           detail: "Within selected period",
           icon: CalendarClock,
           tone: "text-blue-600 dark:text-blue-300",
         },
         {
-          label: "Live queue",
+          label: queueMetricLabel,
           value: analytics.data.currentQueueLength,
           detail: "Active entries now",
           icon: Radio,
@@ -1071,12 +1101,14 @@ function LiveQueue({ businessId }: { businessId: string }) {
   );
 }
 
-function Resources({ businessId }: { businessId: string }) {
+function Resources({ businessId, preset }: { businessId: string; preset?: BusinessPresetId }) {
   const resources = trpc.resources.list.useQuery({ businessId });
   const schedules = trpc.schedules.list.useQuery({ businessId });
   const [resource, setResource] = useState({
     name: "",
     resourceType: "",
+    diningSection: "",
+    capacity: 1,
     configuredServiceDurationMinutes: 30,
   });
   const [schedule, setSchedule] = useState({
@@ -1084,6 +1116,9 @@ function Resources({ businessId }: { businessId: string }) {
     opensAt: "09:00",
     closesAt: "18:00",
   });
+  const [editingResourceId, setEditingResourceId] = useState<string | null>(null);
+  const [resourceEdit, setResourceEdit] = useState({ name: "", resourceType: "", diningSection: "", capacity: 1 });
+  const presetDefinition = getBusinessPreset(preset);
   const utils = trpc.useUtils();
   const createResource = trpc.resources.create.useMutation({
     onSuccess: () => {
@@ -1091,6 +1126,8 @@ function Resources({ businessId }: { businessId: string }) {
       setResource({
         name: "",
         resourceType: "",
+        diningSection: "",
+        capacity: 1,
         configuredServiceDurationMinutes: 30,
       });
       utils.resources.list.invalidate({ businessId });
@@ -1115,7 +1152,7 @@ function Resources({ businessId }: { businessId: string }) {
     <section>
       <WorkspaceTitle
         eyebrow="Capacity configuration"
-        title="Resources, availability, and slots."
+        title={`${presetDefinition.resourceLabel}, availability, and slots.`}
         detail="Define actual capacity before customers discover a bookable time or a live queue."
         action={
           <Button
@@ -1129,7 +1166,7 @@ function Resources({ businessId }: { businessId: string }) {
       <div className="mt-8 grid gap-5 xl:grid-cols-[1.1fr_.9fr]">
         <div className="surface-card rounded-[1.55rem] p-5 sm:p-6">
           <div className="flex items-center justify-between">
-            <p className="font-bold">Resources</p>
+            <p className="font-bold">{presetDefinition.resourceLabel}</p>
             <Badge variant="secondary">
               {resources.data?.length ?? 0} configured
             </Badge>
@@ -1145,10 +1182,12 @@ function Resources({ businessId }: { businessId: string }) {
                     <div>
                       <p className="font-bold">{item.name}</p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {item.resourceType} ·{" "}
+                        {item.resourceType}{item.diningSection ? ` · ${item.diningSection}` : ""} · capacity {item.capacity} ·{" "}
                         {item.configuredServiceDurationMinutes} min
                       </p>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                    {editingResourceId === item.id ? <Button size="sm" loading={updateResource.isPending} onClick={() => updateResource.mutate({ businessId, resourceId: item.id, changes: { ...resourceEdit, diningSection: resourceEdit.diningSection || null } }, { onSuccess: () => setEditingResourceId(null) })}>Save details</Button> : <Button size="sm" variant="outline" onClick={() => { setEditingResourceId(item.id); setResourceEdit({ name: item.name, resourceType: item.resourceType, diningSection: item.diningSection ?? "", capacity: item.capacity }); }}>Edit details</Button>}
                     <select
                       value={item.status}
                       onChange={event =>
@@ -1168,7 +1207,9 @@ function Resources({ businessId }: { businessId: string }) {
                       <option value="offline">Offline</option>
                       <option value="maintenance">Maintenance</option>
                     </select>
+                    </div>
                   </div>
+                  {editingResourceId === item.id ? <div className="mt-3 grid gap-2 sm:grid-cols-2"><Input aria-label="Resource name" value={resourceEdit.name} onChange={event => setResourceEdit({ ...resourceEdit, name: event.target.value })} /><Input aria-label="Resource type" value={resourceEdit.resourceType} onChange={event => setResourceEdit({ ...resourceEdit, resourceType: event.target.value })} />{preset === "RESTAURANT" ? <Input aria-label="Dining section" value={resourceEdit.diningSection} onChange={event => setResourceEdit({ ...resourceEdit, diningSection: event.target.value })} placeholder="Dining section" /> : null}<Input aria-label="Resource capacity" type="number" min="1" max="100" value={resourceEdit.capacity} onChange={event => setResourceEdit({ ...resourceEdit, capacity: Number(event.target.value) })} /></div> : null}
                 </div>
               ))
             ) : (
@@ -1179,15 +1220,16 @@ function Resources({ businessId }: { businessId: string }) {
             )}
           </div>
           <form
-            className="mt-5 grid gap-3 rounded-[1.2rem] border bg-secondary/40 p-4 sm:grid-cols-[1.2fr_1fr_.7fr_auto]"
+            className="mt-5 grid gap-3 rounded-[1.2rem] border bg-secondary/40 p-4 sm:grid-cols-2"
             onSubmit={event => {
               event.preventDefault();
               createResource.mutate({
                 businessId,
-                resource: { ...resource, capacity: 1, isPublic: "yes" },
+                resource: { ...resource, diningSection: resource.diningSection || undefined, isPublic: "yes" },
               });
             }}
           >
+            {presetDefinition.suggestedResourceTypes.length ? <div className="flex flex-wrap gap-2 sm:col-span-full" aria-label="Suggested resource types">{presetDefinition.suggestedResourceTypes.map(type => <button key={type} type="button" onClick={() => setResource(current => ({ ...current, resourceType: type }))} className="rounded-full border bg-secondary/50 px-3 py-1.5 text-xs font-semibold hover:border-primary/45 hover:bg-primary/5">{type}</button>)}</div> : null}
             <Input
               required
               className="field-polish h-10"
@@ -1197,6 +1239,8 @@ function Resources({ businessId }: { businessId: string }) {
                 setResource({ ...resource, name: event.target.value })
               }
             />
+            {preset === "RESTAURANT" ? <Input className="field-polish h-10" placeholder="Dining section (optional)" value={resource.diningSection} onChange={event => setResource({ ...resource, diningSection: event.target.value })} /> : null}
+            <Input className="field-polish h-10" aria-label={preset === "RESTAURANT" ? "Table seating capacity" : "Resource capacity"} placeholder="Capacity" type="number" min="1" max="100" value={resource.capacity} onChange={event => setResource({ ...resource, capacity: Number(event.target.value) })} />
             <Input
               required
               className="field-polish h-10"
@@ -1312,7 +1356,9 @@ function Resources({ businessId }: { businessId: string }) {
   );
 }
 
-function MerchantBookings({ businessId }: { businessId: string }) {
+function MerchantBookings({ businessId, preset }: { businessId: string; preset?: BusinessPresetId }) {
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [sectionFilter, setSectionFilter] = useState("all");
   const from = useMemo(() => {
     const date = new Date();
     date.setDate(date.getDate() - 30);
@@ -1328,17 +1374,31 @@ function MerchantBookings({ businessId }: { businessId: string }) {
     from,
     to,
   });
+  const utils = trpc.useUtils();
+  const transitionBooking = trpc.bookings.transition.useMutation({
+    onSuccess: () => { toast.success("Reservation status updated."); void utils.bookings.merchantList.invalidate({ businessId }); },
+    onError: error => toast.error(error.message),
+  });
+  const sections = [...new Set((bookings.data ?? []).map(item => item.resource.diningSection).filter((section): section is string => Boolean(section)))].sort();
+  const visibleBookings = (bookings.data ?? []).filter(item => (statusFilter === "all" || item.booking.status === statusFilter) && (sectionFilter === "all" || item.resource.diningSection === sectionFilter));
+  const nextActions: Record<string, Array<{ status: "confirmed" | "arrived" | "seated" | "completed" | "cancelled" | "no_show"; label: string }>> = {
+    pending: [{ status: "confirmed", label: "Confirm" }, { status: "cancelled", label: "Decline" }],
+    confirmed: [{ status: "arrived", label: "Mark arrived" }, { status: "no_show", label: "No-show" }, { status: "cancelled", label: "Cancel" }],
+    arrived: [{ status: "seated", label: "Seat guests" }, { status: "no_show", label: "No-show" }, { status: "cancelled", label: "Cancel" }],
+    seated: [{ status: "completed", label: "Complete" }],
+  };
   return (
     <section>
       <WorkspaceTitle
         eyebrow="Booking operations"
-        title="Appointments, with the right context."
-        detail="Upcoming and recent appointments from the active business record."
+        title={preset === "RESTAURANT" ? "Reservations and table service." : "Appointments, with the right context."}
+        detail={preset === "RESTAURANT" ? "Manage actual reservation requests, guest arrivals, table occupancy, and walk-ins separately." : "Upcoming and recent appointments from the active business record."}
       />
+      {preset === "RESTAURANT" ? <div className="mt-5 flex flex-wrap gap-2"><select aria-label="Filter reservations by status" className="field-polish min-h-10 border px-3" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="all">All statuses</option>{["pending", "confirmed", "arrived", "seated", "completed", "cancelled", "no_show"].map(status => <option key={status} value={status}>{status.replace("_", " ")}</option>)}</select><select aria-label="Filter reservations by dining section" className="field-polish min-h-10 border px-3" value={sectionFilter} onChange={event => setSectionFilter(event.target.value)}><option value="all">All dining areas</option>{sections.map(section => <option key={section} value={section}>{section}</option>)}</select></div> : null}
       <div className="surface-card mt-8 overflow-hidden rounded-[1.55rem]">
-        {bookings.data?.length ? (
+        {visibleBookings.length ? (
           <div className="divide-y">
-            {bookings.data.map(item => (
+            {visibleBookings.map(item => (
               <div
                 key={item.booking.id}
                 className="flex flex-col gap-3 p-5 transition-colors hover:bg-secondary/35 sm:flex-row sm:items-center sm:justify-between"
@@ -1360,11 +1420,10 @@ function MerchantBookings({ businessId }: { businessId: string }) {
                         timeStyle: "short",
                       })}
                     </p>
+                    {preset === "RESTAURANT" ? <p className="mt-1 text-xs text-muted-foreground">{item.booking.partySize} guests · {item.resource.diningSection || "Dining area"} · {item.resource.occupied === "yes" ? "Occupied" : "Not occupied"}</p> : null}
                   </div>
                 </div>
-                <Badge variant="secondary" className="h-fit w-fit capitalize">
-                  {item.booking.status}
-                </Badge>
+                <div className="flex flex-wrap items-center gap-2"><Badge variant="secondary" className="h-fit w-fit capitalize">{item.booking.status.replace("_", " ")}</Badge>{preset === "RESTAURANT" ? nextActions[item.booking.status]?.map(action => <Button key={action.status} size="sm" variant={action.status === "cancelled" || action.status === "no_show" ? "outline" : "default"} loading={transitionBooking.isPending} onClick={() => transitionBooking.mutate({ businessId, bookingId: item.booking.id, to: action.status })}>{action.label}</Button>) : null}</div>
               </div>
             ))}
           </div>
@@ -1374,7 +1433,7 @@ function MerchantBookings({ businessId }: { businessId: string }) {
               <CalendarClock className="h-5 w-5" />
             </span>
             <p className="mt-5 font-bold">
-              No upcoming or recent bookings are available.
+              {bookings.isLoading ? "Loading reservations…" : "No reservations match this view."}
             </p>
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">
               Published slots will appear here when real customers reserve them.
@@ -1606,6 +1665,7 @@ function BusinessSettings({
         id: string;
         name: string;
         category: string;
+        preset?: BusinessPresetId;
         description: string | null;
         area: string | null;
         phone: string | null;
@@ -1615,6 +1675,8 @@ function BusinessSettings({
     | undefined;
 }) {
   const [description, setDescription] = useState(business?.description ?? "");
+  const [category, setCategory] = useState(business?.category ?? "");
+  const [preset, setPreset] = useState<BusinessPresetId>(getBusinessPreset(business?.preset).id);
   const update = trpc.businesses.update.useMutation({
     onSuccess: () => toast.success("Business settings saved."),
     onError: error => toast.error(error.message),
@@ -1637,13 +1699,21 @@ function BusinessSettings({
             />
           </FormField>
           <FormField label="Category">
-            <Input
-              disabled
-              className="field-polish h-11"
-              value={business.category}
-            />
+            <Input className="field-polish h-11" value={category} onChange={event => setCategory(event.target.value)} />
           </FormField>
         </div>
+        <FormField label="Business type">
+          <select value={preset} className="field-polish mt-2 h-11 w-full border bg-background px-3 text-sm" onChange={event => {
+            const next = event.target.value as BusinessPresetId;
+            const currentDefault = getBusinessPreset(preset).defaultCategory;
+            const nextDefault = BUSINESS_PRESETS[next].defaultCategory;
+            setPreset(next);
+            if (category === currentDefault && nextDefault) setCategory(nextDefault);
+          }}>
+            {BUSINESS_PRESET_IDS.map(value => <option key={value} value={value}>{BUSINESS_PRESETS[value].label}</option>)}
+          </select>
+          <p className="mt-1.5 text-xs leading-5 text-muted-foreground">Changing this updates suggested labels and setup guidance. Existing services, resources, bookings, and schedules stay as they are.</p>
+        </FormField>
         <FormField label="Customer-facing description">
           <Textarea
             className="field-polish mt-2 min-h-32"
@@ -1656,7 +1726,7 @@ function BusinessSettings({
           className="mt-6"
           loading={update.isPending}
           onClick={() =>
-            update.mutate({ businessId: business.id, changes: { description } })
+            update.mutate({ businessId: business.id, changes: { description, category, preset } })
           }
         >
           {update.isPending ? "Saving changes…" : "Save changes"}
