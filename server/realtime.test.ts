@@ -271,7 +271,7 @@ describe("QueueSync realtime access and public payloads", () => {
     const { client: customerB } = await connect(2);
     const received = waitForEvent<{ payload: { notification: { title: string } } }>(customerA, "notification:created");
     const notReceived = expectNoEvent(customerB, "notification:created");
-    emitUserEvent(1, { event: "notification:created", businessId: "business-a", payload: { notification: { title: "Your booking", userId: 1, metadata: { bookingId: "private" } } }, emittedAt: new Date().toISOString() });
+    emitUserEvent(1, { event: "notification:created", businessId: "business-a", payload: { notification: { id: "note-1", title: "Your booking", userId: 1, metadata: { bookingId: "private" } } }, emittedAt: new Date().toISOString() });
     const payload = await received;
     expect(payload).toMatchObject({ payload: { notification: { title: "Your booking" } } });
     expect(payload).not.toHaveProperty("payload.notification.userId");

@@ -27,7 +27,7 @@ const realtimeEnvelopeInput = z.object({
 const relayPayloadInput = z.union([
   z.object({ changed: z.enum(["bookings", "queue", "catalog"]) }).strict(),
   z.object({ catalog: z.enum(["resource", "service"]) }).strict(),
-  z.object({ notification: z.object({ title: z.string().max(160), message: z.string().max(800) }).strict() }).strict(),
+  z.object({ notification: z.object({ id: z.string().min(1).max(36), title: z.string().max(160), message: z.string().max(800) }).strict() }).strict(),
 ]);
 const relayMessageInput = z.object({
   version: z.literal(1),
@@ -273,11 +273,14 @@ export function emitUserEvent(userId: number, event: RealtimeEvent) {
   const envelope = realtimeEnvelopeInput.safeParse(event);
   if (!envelope.success) return;
   if (envelope.data.event === "notification:created") {
-    const payload = event.payload as { notification?: { title?: unknown; message?: unknown } };
+    const payload = event.payload as { notification?: { id?: unknown; title?: unknown; message?: unknown } };
+    const rawId = payload?.notification?.id;
+    const id = typeof rawId === "string" || typeof rawId === "number" ? String(rawId).slice(0, 36) : "";
     const title = typeof payload?.notification?.title === "string" ? payload.notification.title.slice(0, 160) : "QueueSync";
     const message = typeof payload?.notification?.message === "string" ? payload.notification.message.slice(0, 800) : "A QueueSync update is available.";
-    io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { notification: { title, message } } });
-    void publishRelay({ kind: "user", userId, event: envelope.data, payload: { notification: { title, message } } });
+    if (!id) return;
+    io?.to(userRoom(userId)).emit(envelope.data.event, { ...envelope.data, payload: { notification: { id, title, message } } });
+    void publishRelay({ kind: "user", userId, event: envelope.data, payload: { notification: { id, title, message } } });
     return;
   }
   if (envelope.data.event.startsWith("queue:") || envelope.data.event === "wait-time:updated") {

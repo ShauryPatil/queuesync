@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { io } from "socket.io-client";
+import { shouldShowDesktopNotification } from "@/lib/desktopNotifications";
 
 export type QueueSyncRealtimeEvent = {
   event?: string;
-  payload?: { changed?: "bookings" | "queue" | "catalog"; notification?: { title?: string; message?: string } };
+  payload?: { changed?: "bookings" | "queue" | "catalog"; notification?: { id?: string; title?: string; message?: string } };
 };
 
 export type RealtimeStatus = "idle" | "connecting" | "connected" | "disconnected";
 
-export function useRealtime(businessId: string | undefined, onEvent: (event?: QueueSyncRealtimeEvent) => void, merchant = false) {
+export function useRealtime(businessId: string | undefined, onEvent: (event?: QueueSyncRealtimeEvent) => void, merchant = false, userId?: string | number) {
   const [status, setStatus] = useState<RealtimeStatus>("idle");
   useEffect(() => {
     if (!businessId) { setStatus("idle"); return; }
@@ -23,7 +24,7 @@ export function useRealtime(businessId: string | undefined, onEvent: (event?: Qu
     };
     const handleEvent = (payload: QueueSyncRealtimeEvent) => {
       const notification = payload.payload?.notification;
-      if (payload.event === "notification:created" && notification && window.QueueSyncDesktop) window.QueueSyncDesktop.notify(notification.title || "QueueSync", notification.message || "A live operation was updated.");
+      if (payload.event === "notification:created" && notification?.id && notification && window.QueueSyncDesktop && userId !== undefined && shouldShowDesktopNotification(String(userId), notification.id)) void window.QueueSyncDesktop.notify(notification.id, "QueueSync", "There's an update to your merchant workspace.");
       onEvent(payload);
     };
     socket.on("connect", () => {
@@ -36,6 +37,6 @@ export function useRealtime(businessId: string | undefined, onEvent: (event?: Qu
     socket.on("connect_error", () => setStatus("disconnected"));
     events.forEach(event => socket.on(event, handleEvent));
     return () => { socket.emit("unsubscribe:business", { businessId }); if (merchant) socket.emit("unsubscribe:merchant", { businessId }); socket.off("connect"); socket.off("disconnect"); socket.off("connect_error"); events.forEach(event => socket.off(event, handleEvent)); socket.close(); };
-  }, [businessId, merchant, onEvent]);
+  }, [businessId, merchant, onEvent, userId]);
   return status;
 }

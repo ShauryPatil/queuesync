@@ -131,7 +131,7 @@ function MerchantWorkspaceContent() {
     void utils.analytics.get.invalidate({ businessId: activeBusinessId ?? "" });
     void utils.notifications.list.invalidate();
   }, [activeBusinessId, utils]);
-  const realtimeStatus = useRealtime(activeBusinessId ?? undefined, refreshLive, true);
+  const realtimeStatus = useRealtime(activeBusinessId ?? undefined, refreshLive, true, user?.id);
   const reducedMotion = useReducedMotion();
   const activeBusiness =
     businesses.data?.find(item => item.business.id === activeBusinessId)
@@ -861,10 +861,6 @@ function LiveQueue({ businessId }: { businessId: string }) {
     },
     onSuccess: () => {
       toast.success("Queue updated.");
-      void window.QueueSyncDesktop?.notify(
-        "Queue updated",
-        "The live queue state has been updated in QueueSync Merchant."
-      );
     },
     onError: (error, _variables, context) => {
       if (context)

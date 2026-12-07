@@ -1,13 +1,18 @@
-const { app, BrowserWindow, Menu, Notification, ipcMain, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, ipcMain, safeStorage, session, shell } = require("electron");
 const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const { validateRuntimeConfig } = require("./runtime-config.cjs");
 
 const developmentUrl = process.env.QUEUESYNC_WEB_URL || "http://localhost:3000/merchant";
 const rendererPort = 41739;
 const offlineCacheName = "merchant-cache.bin";
+const settingsName = "desktop-settings.bin";
 const maxCacheBytes = 8 * 1024 * 1024;
+const seenNotifications = new Set();
+let desktopNotificationsEnabled = true;
+let cacheAccountId = null;
 let merchantUrl = developmentUrl;
 let apiBaseUrl = null;
 let rendererServer = null;
@@ -15,14 +20,9 @@ let localRendererUrl = null;
 
 try {
   if (app.isPackaged) {
-    const config = JSON.parse(fs.readFileSync(path.join(__dirname, "runtime-config.json"), "utf8"));
+    const config = validateRuntimeConfig(JSON.parse(fs.readFileSync(path.join(__dirname, "runtime-config.json"), "utf8")));
     merchantUrl = config.merchantUrl;
     apiBaseUrl = config.apiBaseUrl;
-    const parsedMerchantUrl = new URL(merchantUrl);
-    const parsedApiUrl = new URL(apiBaseUrl);
-    if (parsedMerchantUrl.origin !== parsedApiUrl.origin || !["https:", "http:"].includes(parsedApiUrl.protocol)) {
-      throw new Error("The packaged merchant and API URLs must use the same web origin.");
-    }
   }
 } catch (error) {
   merchantUrl = null;
@@ -76,6 +76,7 @@ function contentType(filePath) {
 }
 
 async function startLocalRenderer() {
+  if (app.isPackaged && (!merchantUrl || !apiBaseUrl)) throw new Error("Desktop runtime configuration is invalid. Rebuild QueueSync with a valid QUEUESYNC_WEB_URL.");
   const publicDirectory = path.resolve(app.getAppPath(), "dist", "public");
   rendererServer = http.createServer((request, response) => {
     if (request.headers.host !== `127.0.0.1:${rendererPort}`) { response.writeHead(421).end(); return; }
@@ -266,22 +267,70 @@ function installApplicationMenu() {
     { label: "Operations", submenu: [
       { label: "Refresh workspace", accelerator: "CmdOrCtrl+R", click: () => BrowserWindow.getFocusedWindow()?.webContents.reload() },
       { label: "Retry merchant connection", click: retry },
+      { label: "Open customer view", click: () => {
+        try { if (merchantUrl) openExternalSafely(new URL("/explore", merchantUrl).toString()); }
+        catch { /* Invalid runtime configuration is handled by the packaged startup path. */ }
+      } },
     ] },
     { label: "View", submenu: [{ role: "reload" }, { role: "togglefullscreen" }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+function loadDesktopSettings() {
+  if (!safeStorage.isEncryptionAvailable()) { desktopNotificationsEnabled = true; return; }
+  try {
+    const settings = JSON.parse(safeStorage.decryptString(fs.readFileSync(path.join(app.getPath("userData"), settingsName))));
+    desktopNotificationsEnabled = settings.desktopNotifications !== false;
+  } catch { desktopNotificationsEnabled = true; }
+}
+
 function registerIpcHandlers() {
   ipcMain.handle("queuesync:notify", (event, payload) => {
-    if (!isTrustedSender(event) || !Notification.isSupported() || !payload || typeof payload !== "object") return false;
+    if (!isTrustedSender(event) || !desktopNotificationsEnabled || !Notification.isSupported() || !payload || typeof payload !== "object") return false;
+    const eventId = typeof payload.eventId === "string" ? payload.eventId.trim().slice(0, 36) : "";
+    if (!/^[A-Za-z0-9_-]{1,36}$/.test(eventId) || seenNotifications.has(eventId)) return false;
     const title = typeof payload.title === "string" ? payload.title.trim().slice(0, 120) : "";
     const body = typeof payload.body === "string" ? payload.body.trim().slice(0, 500) : "";
     if (!title || !body) return false;
+    seenNotifications.add(eventId);
+    if (seenNotifications.size > 256) seenNotifications.delete(seenNotifications.values().next().value);
     new Notification({ title, body, silent: false }).show();
     return true;
   });
   ipcMain.handle("queuesync:notifications-supported", event => isTrustedSender(event) && Notification.isSupported());
+  ipcMain.handle("queuesync:session-clear", async event => {
+    if (!isTrustedSender(event) || !localRendererUrl) return false;
+    try {
+      const cookies = await session.defaultSession.cookies.get({ url: localRendererUrl });
+      await Promise.all(cookies.map(cookie => session.defaultSession.cookies.remove(localRendererUrl, cookie.name)));
+      return true;
+    } catch { return false; }
+  });
+  ipcMain.handle("queuesync:cache-account", (event, userId) => {
+    if (!isTrustedSender(event) || (userId !== null && (typeof userId !== "string" || !/^supabase:[0-9a-f-]{36}$/i.test(userId)))) return false;
+    try {
+      const cachePath = path.join(app.getPath("userData"), offlineCacheName);
+      if (userId === null || (cacheAccountId !== null && cacheAccountId !== userId)) fs.rmSync(cachePath, { force: true });
+      else if (userId !== null && cacheAccountId === null && fs.existsSync(cachePath)) {
+        const cached = JSON.parse(safeStorage.decryptString(fs.readFileSync(cachePath)));
+        if (cached?.userId !== userId) fs.rmSync(cachePath, { force: true });
+      }
+      cacheAccountId = userId;
+      if (userId === null) seenNotifications.clear();
+      return true;
+    } catch { cacheAccountId = userId; return false; }
+  });
+  ipcMain.handle("queuesync:settings-read", event => {
+    if (!isTrustedSender(event)) return { desktopNotifications: true };
+    loadDesktopSettings();
+    return { desktopNotifications: desktopNotificationsEnabled };
+  });
+  ipcMain.handle("queuesync:settings-write", (event, settings) => {
+    if (!isTrustedSender(event) || !safeStorage.isEncryptionAvailable() || !settings || typeof settings !== "object" || typeof settings.desktopNotifications !== "boolean") return false;
+    try { fs.writeFileSync(path.join(app.getPath("userData"), settingsName), safeStorage.encryptString(JSON.stringify({ desktopNotifications: settings.desktopNotifications })), { mode: 0o600 }); desktopNotificationsEnabled = settings.desktopNotifications; return true; }
+    catch { return false; }
+  });
   ipcMain.handle("queuesync:retry", event => {
     if (!isTrustedSender(event)) return false;
     const window = BrowserWindow.fromWebContents(event.sender);
@@ -306,7 +355,7 @@ function registerIpcHandlers() {
     if (Buffer.byteLength(snapshot, "utf8") > maxCacheBytes) return false;
     try {
       const parsed = JSON.parse(snapshot);
-      if (parsed?.version !== 1 || typeof parsed.userId !== "string" || !parsed.userId.startsWith("supabase:")) return false;
+      if (parsed?.version !== 1 || typeof parsed.userId !== "string" || !parsed.userId.startsWith("supabase:") || parsed.userId !== cacheAccountId) return false;
       const cachePath = path.join(app.getPath("userData"), offlineCacheName);
       fs.writeFileSync(cachePath, safeStorage.encryptString(snapshot), { mode: 0o600 });
       return true;
@@ -329,6 +378,7 @@ if (!hasSingleInstance) {
   app.whenReady().then(async () => {
     installApplicationMenu();
     registerIpcHandlers();
+    loadDesktopSettings();
     if (app.isPackaged) {
       try { await startLocalRenderer(); }
       catch (error) { console.error("Could not start the local merchant workspace:", error.message); }

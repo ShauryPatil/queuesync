@@ -11,9 +11,11 @@ function DesktopRibbon() {
   const [notificationsSupported, setNotificationsSupported] = useState(false);
   const [connected, setConnected] = useState(navigator.onLine);
   const [cachedAt, setCachedAt] = useState<number | null>(null);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   useEffect(() => {
     void desktop?.notificationsSupported().then(setNotificationsSupported).catch(() => setNotificationsSupported(false));
     let active = true;
+    void desktop?.readSettings().then(settings => { if (active) setNotificationsEnabled(settings.desktopNotifications); }).catch(() => undefined);
     const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? window.location.origin).replace(/\/$/, "");
     const checkConnection = async () => {
       if (!navigator.onLine) { if (active) setConnected(false); return; }
@@ -53,5 +55,5 @@ function DesktopRibbon() {
   }, [desktop]);
   const savedLabel = cachedAt ? `Last saved ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(cachedAt)}` : "No saved merchant snapshot yet";
   if (!connected) return <div data-testid="desktop-offline-banner" role="status" className="flex items-start gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-5 text-amber-100 sm:px-8"><WifiOff className="mt-0.5 h-4 w-4 shrink-0" /><span><strong>Offline · Read-only.</strong> Merchant data may be out of date. {savedLabel}. Reconnect to make or confirm changes.</span></div>;
-  return <div data-testid="desktop-operations-ribbon" className="hidden border-b border-primary/20 bg-primary/5 px-8 py-2.5 lg:flex lg:items-center lg:justify-between"><div className="flex items-center gap-2 text-xs font-bold text-primary"><MonitorCog className="h-3.5 w-3.5" />Merchant desktop session <span className="text-muted-foreground">· {notificationsSupported ? "native notifications available" : "in-app notifications"}</span></div><div className="text-[11px] font-semibold text-muted-foreground">Cmd/Ctrl + R refreshes this operations workspace</div></div>;
+  return <div data-testid="desktop-operations-ribbon" className="hidden border-b border-primary/20 bg-primary/5 px-8 py-2.5 lg:flex lg:items-center lg:justify-between"><div className="flex items-center gap-2 text-xs font-bold text-primary"><MonitorCog className="h-3.5 w-3.5" />Merchant desktop session <span className="text-muted-foreground">· {notificationsSupported ? "native notifications available" : "in-app notifications"}</span><label className="ml-3 flex items-center gap-1.5 text-foreground"><input type="checkbox" aria-label="Enable desktop notifications" checked={notificationsEnabled} onChange={event => { const enabled = event.target.checked; setNotificationsEnabled(enabled); void desktop?.writeSettings({ desktopNotifications: enabled }); }} />Desktop notifications</label></div><div className="text-[11px] font-semibold text-muted-foreground">Cmd/Ctrl + R refreshes this operations workspace</div></div>;
 }

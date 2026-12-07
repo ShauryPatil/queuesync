@@ -23,11 +23,12 @@ describe("QueueSync merchant desktop shell", () => {
     expect(desktopPreload).toContain('queuesyncDesktop = "merchant-operations"');
   });
 
-  it("requires a public HTTPS merchant URL for packaged builds", () => {
+  it("uses shared merchant and API runtime configuration for packaged builds", () => {
     const buildConfig = readFileSync(new URL("../desktop/prepare-build.cjs", import.meta.url), "utf8");
     expect(buildConfig).toContain("QUEUESYNC_WEB_URL");
-    expect(buildConfig).toContain('merchantUrl.protocol !== "https:"');
-    expect(buildConfig).toContain('merchantUrl.pathname.replace(/\\/+$/, "") !== "/merchant"');
-    expect(buildConfig).toContain('path.join(__dirname, "runtime-config.json")');
+    expect(buildConfig).toContain("writeRuntimeConfig");
+    const runtimeConfig = readFileSync(new URL("../desktop/runtime-config.cjs", import.meta.url), "utf8");
+    expect(runtimeConfig).toContain("apiBaseUrl");
+    expect(desktopMain).toContain("validateRuntimeConfig");
   });
 });
