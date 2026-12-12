@@ -77,6 +77,8 @@ export default function MerchantServices() {
     resourceId: "",
     date: "",
     time: "09:00",
+    endTime: "10:00",
+    blocked: false,
   });
   const refresh = () => {
     if (!businessId) return;
@@ -112,9 +114,9 @@ export default function MerchantServices() {
     onError: error => toast.error(error.message),
   });
   const publishSlot = trpc.slots.create.useMutation({
-    onSuccess: () => {
-      toast.success("Service-specific booking slot published.");
-      setSlot({ serviceId: "", resourceId: "", date: "", time: "09:00" });
+    onSuccess: (_createdSlot, input) => {
+      toast.success(input.status === "blocked" ? "Unavailable time blocked." : "Service-specific booking slot published.");
+      setSlot({ serviceId: "", resourceId: "", date: "", time: "09:00", endTime: "10:00", blocked: false });
       refresh();
     },
     onError: error => toast.error(error.message),
@@ -250,7 +252,7 @@ export default function MerchantServices() {
                           </p>
                         ) : null}
                         <p className="mt-3 text-xs font-bold uppercase tracking-[.12em] text-muted-foreground">
-                          {service.durationMinutes} min{preset.id === "RESTAURANT" ? ` + ${service.bufferMinutes} min buffer` : ""} · capacity{" "}
+                          {service.durationMinutes} min{preset.id === "RESTAURANT" || preset.id === "CLINIC" || preset.id === "SALON" ? ` + ${service.bufferMinutes} min buffer` : ""} · capacity{" "}
                           {service.capacity}
                           {service.priceCents !== null
                             ? ` · ₹${(service.priceCents / 100).toFixed(2)}`
@@ -295,7 +297,7 @@ export default function MerchantServices() {
                       </Button>
                       </div>
                     </div>
-                    {editingTiming?.serviceId === service.id ? <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border bg-secondary/25 p-3"><Field label="Duration (minutes)"><Input type="number" min="5" max="480" value={editingTiming.durationMinutes} onChange={event => setEditingTiming({ ...editingTiming, durationMinutes: Number(event.target.value) })} /></Field>{preset.id === "RESTAURANT" ? <Field label="Buffer (minutes)"><Input type="number" min="0" max="240" value={editingTiming.bufferMinutes} onChange={event => setEditingTiming({ ...editingTiming, bufferMinutes: Number(event.target.value) })} /></Field> : null}<Button size="sm" loading={updateService.isPending} onClick={() => updateService.mutate({ businessId, serviceId: service.id, changes: { durationMinutes: editingTiming.durationMinutes, bufferMinutes: editingTiming.bufferMinutes } }, { onSuccess: () => setEditingTiming(null) })}>Save timing</Button></div> : null}
+                    {editingTiming?.serviceId === service.id ? <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl border bg-secondary/25 p-3"><Field label="Duration (minutes)"><Input type="number" min="5" max="480" value={editingTiming.durationMinutes} onChange={event => setEditingTiming({ ...editingTiming, durationMinutes: Number(event.target.value) })} /></Field>{preset.id === "RESTAURANT" || preset.id === "CLINIC" || preset.id === "SALON" ? <Field label="Buffer (minutes)"><Input type="number" min="0" max="240" value={editingTiming.bufferMinutes} onChange={event => setEditingTiming({ ...editingTiming, bufferMinutes: Number(event.target.value) })} /></Field> : null}<Button size="sm" loading={updateService.isPending} onClick={() => updateService.mutate({ businessId, serviceId: service.id, changes: { durationMinutes: editingTiming.durationMinutes, bufferMinutes: editingTiming.bufferMinutes } }, { onSuccess: () => setEditingTiming(null) })}>Save timing</Button></div> : null}
                     {editingIntake?.serviceId === service.id ? <div className="mt-4 space-y-3"><ServiceIntakeEditor fields={editingIntake.fields} onChange={fields => setEditingIntake({ serviceId: service.id, fields })} /><Button size="sm" loading={updateService.isPending} onClick={() => updateService.mutate({ businessId, serviceId: service.id, changes: { intakeFields: editingIntake.fields } })}>Save customer form</Button></div> : null}
                   </article>
                 ))
@@ -379,7 +381,7 @@ export default function MerchantServices() {
                       }
                     />
                   </Field>
-                  {preset.id === "RESTAURANT" ? <Field label="Buffer minutes"><Input min="0" max="240" className="field-polish" type="number" value={serviceForm.bufferMinutes} onChange={event => setServiceForm({ ...serviceForm, bufferMinutes: Number(event.target.value) })} /></Field> : null}
+                  {preset.id === "RESTAURANT" || preset.id === "CLINIC" || preset.id === "SALON" ? <Field label="Buffer minutes"><Input min="0" max="240" className="field-polish" type="number" value={serviceForm.bufferMinutes} onChange={event => setServiceForm({ ...serviceForm, bufferMinutes: Number(event.target.value) })} /></Field> : null}
                   <Field label="Capacity">
                     <Input
                       required
@@ -431,8 +433,8 @@ export default function MerchantServices() {
             >
               <PanelTitle
                 icon={Link2}
-                title="Assign resource coverage"
-                detail="Allow an owned resource to serve a real service."
+                title={preset.id === "CLINIC" ? "Assign professionals and rooms" : preset.id === "SALON" ? "Assign staff and resources" : "Assign resource coverage"}
+                detail={preset.id === "CLINIC" ? "Assign eligible doctors. Assign a room only when every appointment for this service needs one." : preset.id === "SALON" ? "Assign eligible stylists and any resource required for each appointment." : "Allow an owned resource to serve a real service."}
               />
               <div className="mt-5 grid gap-3">
                 <ServiceSelect
@@ -457,7 +459,7 @@ export default function MerchantServices() {
                   <option value="">Select a resource</option>
                   {resources.data?.map(resource => (
                     <option key={resource.id} value={resource.id}>
-                      {resource.name}
+                      {resource.name}{preset.id === "CLINIC" ? resource.specialty ? ` · Professional · ${resource.specialty}` : " · Required room/equipment" : ""}
                     </option>
                   ))}
                 </select>
@@ -474,22 +476,24 @@ export default function MerchantServices() {
               onSubmit={event => {
                 event.preventDefault();
                 const startsAt = new Date(`${slot.date}T${slot.time}:00`);
-                const duration = selectedSlotService?.durationMinutes ?? 30;
+                const duration = (selectedSlotService?.durationMinutes ?? 30) + (preset.id === "RESTAURANT" || preset.id === "CLINIC" || preset.id === "SALON" ? selectedSlotService?.bufferMinutes ?? 0 : 0);
+                const endsAt = slot.blocked ? new Date(`${slot.date}T${slot.endTime}:00`) : new Date(startsAt.getTime() + duration * 60_000);
+                if (endsAt <= startsAt) { toast.error("Choose an end time after the start time."); return; }
                 publishSlot.mutate({
                   businessId,
                   resourceId: slot.resourceId,
                   serviceId: slot.serviceId,
                   startsAt,
-                  endsAt: new Date(startsAt.getTime() + duration * 60_000),
+                  endsAt,
                   capacity: selectedSlotService?.capacity ?? 1,
-                  status: "available",
+                  status: slot.blocked ? "blocked" : "available",
                 });
               }}
             >
               <PanelTitle
                 icon={CalendarClock}
-                title="Publish service slot"
-                detail="Make a persisted service bookable on an assigned resource."
+                title={slot.blocked ? "Block an unavailable time" : "Publish service slot"}
+                detail={preset.id === "SALON" ? "Publish staff times and required resource availability, or block a staff/resource period." : preset.id === "CLINIC" ? "Publish provider appointment times, and room times when rooms are required." : "Make a persisted service bookable on an assigned resource."}
               />
               {resources.isError && !resources.data ? <div role="alert" className="mt-4 rounded-xl border border-destructive/35 bg-destructive/5 p-3 text-sm"><p className="font-bold">Resources could not load.</p><p className="mt-1 text-muted-foreground">{resources.error.message}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void resources.refetch()}>Retry resources</Button></div> : null}
               <div className="mt-5 grid gap-3">
@@ -541,13 +545,15 @@ export default function MerchantServices() {
                     }
                   />
                 </div>
+                {preset.id === "SALON" ? <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={slot.blocked} onChange={event => setSlot({ ...slot, blocked: event.target.checked })} />Block unavailable time instead of publishing it</label> : null}
+                {preset.id === "SALON" && slot.blocked ? <label className="grid gap-2 text-sm font-semibold">Unavailable until<Input required className="field-polish" type="time" value={slot.endTime} onChange={event => setSlot({ ...slot, endTime: event.target.value })} /></label> : null}
                 <Button
                   loading={publishSlot.isPending}
                   disabled={!slot.serviceId || !slot.resourceId}
                 >
                   {publishSlot.isPending
                     ? "Publishing slot…"
-                    : "Publish service slot"}
+                    : slot.blocked ? "Block this time" : "Publish service slot"}
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>

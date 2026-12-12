@@ -46,12 +46,13 @@ describe("QueueSync core queue workflow", () => {
     vi.mocked(db.getHistoricalAverageDuration).mockResolvedValue({ averageMinutes: null, samples: 0 });
     vi.mocked(db.listAvailableResources).mockResolvedValue([resource]);
     vi.mocked(db.updateQueueEntry).mockResolvedValue(queueEntry);
-    vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-1", userId: 11, businessId: "business-1", type: "queue_joined", title: "You joined the queue", message: "Your live queue position is now available.", metadata: null, readAt: null, createdAt: now });
+    vi.mocked(db.createNotification).mockResolvedValue({ notification: { id: "notice-1", userId: 11, businessId: "business-1", type: "queue_joined", title: "You joined the queue", message: "Your live queue position is now available.", metadata: null, eventKey: null, readAt: null, createdAt: now }, inserted: true });
     vi.mocked(db.getBusinessMemberUserIds).mockResolvedValue([]);
     vi.mocked(db.listLiveQueue).mockResolvedValue([{ entry: queueEntry, customer: { id: 11, openId: "customer-11", name: "Customer", email: "customer@example.com", loginMethod: "test", role: "customer", createdAt: now, updatedAt: now, lastSignedIn: now }, resource }]);
     const customer = appRouter.createCaller(context);
     await expect(customer.queue.join({ businessId: "business-1" })).resolves.toMatchObject({ queueEntry: { id: "queue-1" }, snapshot: { status: "waiting", position: 1 } });
     expect(db.createEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: "QUEUE_JOINED", queueEntryId: "queue-1" }));
+    expect(db.createNotification).toHaveBeenCalledWith(expect.objectContaining({ userId: 11, businessId: "business-1", type: "queue_joined", eventKey: expect.any(String) }));
   });
 
   it("uses the atomic Start mutation and preserves the called entry when the queue changes", async () => {
@@ -102,7 +103,7 @@ describe("QueueSync core queue workflow", () => {
     vi.mocked(db.getHistoricalAverageDuration).mockResolvedValue({ averageMinutes: null, samples: 0 });
     vi.mocked(db.listAvailableResources).mockResolvedValue([]);
     vi.mocked(db.listLiveQueue).mockResolvedValue([{ entry: { ...queueEntry, priorityLabel: "Normal", priorityWeight: 0, intakeResponses: {} }, customer: context.user!, resource: null }] as never);
-    vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-priority", userId: 11, businessId: "business-1", type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: null, readAt: null, createdAt: now });
+    vi.mocked(db.createNotification).mockResolvedValue({ notification: { id: "notice-priority", userId: 11, businessId: "business-1", type: "queue_priority_changed", title: "Queue priority updated", message: "Your position has been recalculated by the business.", metadata: null, eventKey: null, readAt: null, createdAt: now }, inserted: true });
     const merchant = appRouter.createCaller(merchantContext);
 
     await expect(merchant.queue.setPriority({ queueEntryId: "queue-1", priorityId: "high-priority", reason: "Accessibility accommodation" })).resolves.toMatchObject({ queueEntry: { priorityLabel: "High priority", priorityWeight: 20 } });

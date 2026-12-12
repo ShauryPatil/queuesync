@@ -68,6 +68,7 @@ export const resources = mysqlTable("resources", {
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
   name: varchar("name", { length: 160 }).notNull(),
   resourceType: varchar("resourceType", { length: 100 }).notNull(),
+  specialty: varchar("specialty", { length: 120 }),
   diningSection: varchar("diningSection", { length: 120 }),
   description: varchar("description", { length: 600 }),
   capacity: int("capacity").default(1).notNull(),
@@ -99,6 +100,19 @@ export const resourceSchedules = mysqlTable("resourceSchedules", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 }, table => [index("schedule_business_idx").on(table.businessId), index("schedule_resource_idx").on(table.resourceId)]);
 
+export const businessScheduleExceptions = mysqlTable("businessScheduleExceptions", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
+  kind: varchar("kind", { length: 24 }).$type<"closed" | "special_hours">().notNull(),
+  startsAt: timestamp("startsAt").notNull(),
+  endsAt: timestamp("endsAt").notNull(),
+  reason: varchar("reason", { length: 240 }),
+  isActive: mysqlEnum("isActive", ["yes", "no"]).default("yes").notNull(),
+  createdBy: int("createdBy").references(() => users.id),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+}, table => [index("schedule_exception_business_time_idx").on(table.businessId, table.startsAt, table.endsAt)]);
+
 export const slots = mysqlTable("slots", {
   id: varchar("id", { length: 36 }).primaryKey(),
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
@@ -117,6 +131,7 @@ export const bookings = mysqlTable("bookings", {
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
   customerId: int("customerId").notNull().references(() => users.id),
   resourceId: varchar("resourceId", { length: 36 }).notNull().references(() => resources.id),
+  roomResourceId: varchar("roomResourceId", { length: 36 }).references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
   slotId: varchar("slotId", { length: 36 }).references(() => slots.id),
   status: mysqlEnum("status", ["pending", "confirmed", "arrived", "seated", "cancelled", "completed", "no_show"]).default("confirmed").notNull(),
@@ -132,16 +147,18 @@ export const bookings = mysqlTable("bookings", {
   notes: varchar("notes", { length: 800 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-}, table => [index("booking_business_time_idx").on(table.businessId, table.startsAt), index("booking_customer_idx").on(table.customerId, table.startsAt), index("booking_resource_time_idx").on(table.resourceId, table.startsAt), index("booking_service_idx").on(table.serviceId)]);
+}, table => [index("booking_business_time_idx").on(table.businessId, table.startsAt), index("booking_customer_idx").on(table.customerId, table.startsAt), index("booking_resource_time_idx").on(table.resourceId, table.startsAt), index("booking_room_time_idx").on(table.roomResourceId, table.startsAt), index("booking_service_idx").on(table.serviceId)]);
 
 export const queueEntries = mysqlTable("queueEntries", {
   id: varchar("id", { length: 36 }).primaryKey(),
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
-  customerId: int("customerId").notNull().references(() => users.id),
+  customerId: int("customerId").references(() => users.id),
   resourceId: varchar("resourceId", { length: 36 }).references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
   bookingId: varchar("bookingId", { length: 36 }).references(() => bookings.id),
   partySize: int("partySize").default(1).notNull(),
+  walkInName: varchar("walkInName", { length: 160 }),
+  walkInContact: varchar("walkInContact", { length: 100 }),
   priority: int("priority").default(0).notNull(),
   activeKey: varchar("activeKey", { length: 80 }),
   status: mysqlEnum("status", ["waiting", "called", "in_service", "completed", "no_show", "cancelled"]).default("waiting").notNull(),
@@ -164,7 +181,7 @@ export const serviceSessions = mysqlTable("serviceSessions", {
   queueEntryId: varchar("queueEntryId", { length: 36 }).notNull().unique().references(() => queueEntries.id),
   resourceId: varchar("resourceId", { length: 36 }).notNull().references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
-  customerId: int("customerId").notNull().references(() => users.id),
+  customerId: int("customerId").references(() => users.id),
   startedAt: timestamp("startedAt").notNull(),
   completedAt: timestamp("completedAt"),
   durationMinutes: int("durationMinutes"),
@@ -192,9 +209,10 @@ export const notifications = mysqlTable("notifications", {
   title: varchar("title", { length: 160 }).notNull(),
   message: varchar("message", { length: 800 }).notNull(),
   metadata: json("metadata").$type<Record<string, unknown> | null>(),
+  eventKey: varchar("eventKey", { length: 64 }),
   readAt: timestamp("readAt"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-}, table => [index("notification_user_read_idx").on(table.userId, table.readAt, table.createdAt), index("notification_business_idx").on(table.businessId, table.createdAt)]);
+}, table => [index("notification_user_read_idx").on(table.userId, table.readAt, table.createdAt), index("notification_business_idx").on(table.businessId, table.createdAt), unique("notification_event_key_uidx").on(table.eventKey)]);
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -205,6 +223,7 @@ export type Service = typeof services.$inferSelect;
 export type Resource = typeof resources.$inferSelect;
 export type ResourceService = typeof resourceServices.$inferSelect;
 export type ResourceSchedule = typeof resourceSchedules.$inferSelect;
+export type BusinessScheduleException = typeof businessScheduleExceptions.$inferSelect;
 export type Slot = typeof slots.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type QueueEntry = typeof queueEntries.$inferSelect;

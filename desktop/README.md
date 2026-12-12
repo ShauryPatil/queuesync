@@ -22,3 +22,5 @@ The packaged app forwards API and Socket.IO traffic through its loopback-only lo
 The encrypted cache is tied to the signed-in Supabase account and current Windows user, expires after seven days, and is removed when the user signs out. If Windows secure storage is unavailable, the app skips saving snapshots. The packaged app listens only on `127.0.0.1:41739` to serve its local renderer.
 
 The window keeps context isolation, renderer sandboxing, and web security enabled, with Node integration disabled. The preload bridge exposes validated notification, retry, and encrypted-cache operations only to the trusted local renderer. Cached information is never treated as current availability or as a confirmed operation.
+
+The merchant app icon is maintained in `desktop/assets/queuesync-icon.svg` and exported as PNG for the app window and multi-size ICO for the Windows executable and NSIS installer.

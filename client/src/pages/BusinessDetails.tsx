@@ -35,11 +35,12 @@ import { getBusinessPreset, type BusinessPresetId } from "@shared/businessPreset
 function BusinessDetailsContent() {
   const [, params] = useRoute("/business/:businessId");
   const businessId = params?.businessId ?? "";
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const today = useMemo(() => new Date(), []);
   const [selectedServiceId, setSelectedServiceId] = useState<string | null>(
     null
   );
+  const [selectedProfessionalId, setSelectedProfessionalId] = useState("");
   const [partySize, setPartySize] = useState(1);
   const [diningSection, setDiningSection] = useState("");
   const [reservationDate, setReservationDate] = useState(() => {
@@ -62,6 +63,8 @@ function BusinessDetailsContent() {
     endsAt: Date;
     status: string;
     partySize: number;
+    serviceName: string;
+    professionalName: string;
   } | null>(null);
   const details = trpc.businesses.get.useQuery(
     { businessId },
@@ -75,6 +78,7 @@ function BusinessDetailsContent() {
       serviceId: selectedServiceId ?? undefined,
       partySize,
       diningSection: diningSection || undefined,
+      professionalResourceId: selectedProfessionalId || undefined,
     },
     { enabled: Boolean(businessId) }
   );
@@ -93,6 +97,8 @@ function BusinessDetailsContent() {
         endsAt: booking.endsAt,
         status: booking.status,
         partySize: booking.partySize,
+        serviceName: details.data?.services.find(service => service.id === booking.serviceId)?.name ?? "",
+        professionalName: details.data?.resources.find(row => row.id === booking.resourceId)?.name ?? "",
       });
       setSelectedSlot(null);
       utils.bookings.mine.invalidate();
@@ -144,7 +150,7 @@ function BusinessDetailsContent() {
   const { business, resources, schedules, services, assignments } =
     details.data;
   const preset = getBusinessPreset(business.preset);
-  const serviceNoun = preset.id === "RESTAURANT" ? "dining service" : preset.id === "CUSTOM" ? "service" : "appointment type";
+  const serviceNoun = preset.id === "RESTAURANT" ? "dining service" : preset.id === "CUSTOM" || preset.id === "SALON" ? "service" : "appointment type";
   const visitChoice = preset.id === "RESTAURANT" ? "reservation" : preset.id === "CUSTOM" ? "visit" : "appointment";
   const selectedService = services.find(
     service => service.id === selectedServiceId
@@ -153,20 +159,23 @@ function BusinessDetailsContent() {
     ? assignments.find(
         assignment =>
           assignment.service.id === selectedServiceId &&
-          assignment.resource.status === "available"
+          assignment.resource.status === "available" &&
+          (!(["CLINIC", "SALON"] as const).includes(preset.id as "CLINIC" | "SALON") || Boolean(assignment.resource.specialty))
       )?.resource.id
     : undefined;
   const availableSlots = (slots.data ?? []).filter(({ slot, resource }) =>
     resource.status !== "offline" && resource.status !== "maintenance" &&
-    (preset.id !== "RESTAURANT" || new Date(slot.startsAt).toDateString() === new Date(`${reservationDate}T00:00:00`).toDateString()) &&
+    (!(["RESTAURANT", "CLINIC", "SALON"] as const).includes(preset.id as "RESTAURANT" | "CLINIC" | "SALON") || new Date(slot.startsAt).toDateString() === new Date(`${reservationDate}T00:00:00`).toDateString()) &&
     (!diningSection || resource.diningSection === diningSection)
   );
+  const professionals = resources.filter(resource => Boolean(resource.specialty) && resource.status !== "offline" && resource.status !== "maintenance");
   const restaurantSections = [...new Set(resources.map(resource => resource.diningSection).filter((section): section is string => Boolean(section)))].sort();
-  const displayedSlots = preset.id === "RESTAURANT"
+  const displayedSlots = preset.id === "RESTAURANT" || preset.id === "SALON"
     ? [...new Map(availableSlots.map(row => [`${row.slot.startsAt.getTime()}-${row.slot.endsAt.getTime()}-${row.service?.name ?? "any"}`, row])).values()]
     : availableSlots;
   const chooseService = (serviceId: string | null) => {
     setSelectedServiceId(serviceId);
+    setSelectedProfessionalId("");
     setSelectedSlot(null);
     setConfirmation(null);
     setQueueConfirmation(null);
@@ -242,13 +251,13 @@ function BusinessDetailsContent() {
                       {preset.id === "RESTAURANT" ? "What would you like to eat?" : preset.id === "CUSTOM" ? "What do you need?" : "What would you like to book?"}
                     </h2>
                     <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-                      Choose a {serviceNoun}, or select no preference to see all published times.
+                      {(preset.id === "CLINIC" || preset.id === "SALON") ? `Choose a ${serviceNoun} to see available professionals.` : `Choose a ${serviceNoun}, or select no preference to see all published times.`}
                     </p>
                   </div>
                   <Badge variant="secondary" className="shrink-0">{services.length} available</Badge>
                 </div>
                 <MotionStagger className="mt-5 grid min-w-0 gap-3 lg:grid-cols-2">
-                  <MotionItem>
+                  {preset.id !== "CLINIC" && preset.id !== "SALON" ? <MotionItem>
                     <button
                       type="button"
                       aria-pressed={selectedServiceId === null}
@@ -260,7 +269,7 @@ function BusinessDetailsContent() {
                         Browse all published times or join without a service.
                       </p>
                     </button>
-                  </MotionItem>
+                  </MotionItem> : null}
                   {services.map(service => (
                     <MotionItem key={service.id}>
                       <button
@@ -342,6 +351,7 @@ function BusinessDetailsContent() {
                 }}
                 displayedSlots={displayedSlots}
                 isAuthenticated={isAuthenticated}
+                customerIdentity={user?.name || user?.email || "your QueueSync account"}
                 book={book}
                 businessId={businessId}
                 serviceId={selectedServiceId ?? undefined}
@@ -350,7 +360,10 @@ function BusinessDetailsContent() {
                 diningSection={diningSection}
                 setDiningSection={setDiningSection}
                 restaurantSections={restaurantSections}
-                restaurantSetupReady={services.length > 0 && resources.length > 0 && schedules.length > 0}
+                professionals={professionals}
+                selectedProfessionalId={selectedProfessionalId}
+                setSelectedProfessionalId={setSelectedProfessionalId}
+                restaurantSetupReady={services.length > 0 && resources.length > 0 && schedules.length > 0 && (preset.id === "CLINIC" ? professionals.length > 0 && schedules.some(schedule => !schedule.resourceId) && services.every(service => assignments.some(assignment => assignment.service.id === service.id && Boolean(assignment.resource.specialty))) : preset.id === "SALON" ? professionals.length > 0 && schedules.some(schedule => !schedule.resourceId) && professionals.every(professional => schedules.some(schedule => schedule.resourceId === professional.id)) && services.every(service => assignments.some(assignment => assignment.service.id === service.id && Boolean(assignment.resource.specialty))) : true)}
                 reservationDate={reservationDate}
                 setReservationDate={setReservationDate}
                 specialRequests={specialRequests}
@@ -463,7 +476,7 @@ type PublicSlotRow = {
     startsAt: Date;
     endsAt: Date;
   };
-  resource: { name: string; status: string; diningSection: string | null };
+  resource: { name: string; status: string; diningSection: string | null; specialty?: string | null };
   service: { name: string } | null;
 };
 
@@ -473,6 +486,7 @@ function BookingPanel({
   slots,
   displayedSlots,
   isAuthenticated,
+  customerIdentity,
   book,
   businessId,
   serviceId,
@@ -481,6 +495,9 @@ function BookingPanel({
   diningSection,
   setDiningSection,
   restaurantSections,
+  professionals,
+  selectedProfessionalId,
+  setSelectedProfessionalId,
   restaurantSetupReady,
   reservationDate,
   setReservationDate,
@@ -512,6 +529,7 @@ function BookingPanel({
   };
   displayedSlots: PublicSlotRow[];
   isAuthenticated: boolean;
+  customerIdentity: string;
   book: ReturnType<typeof trpc.bookings.create.useMutation>;
   businessId: string;
   serviceId?: string;
@@ -520,13 +538,16 @@ function BookingPanel({
   diningSection: string;
   setDiningSection: (section: string) => void;
   restaurantSections: string[];
+  professionals: Array<{ id: string; name: string; specialty: string | null }>;
+  selectedProfessionalId: string;
+  setSelectedProfessionalId: (id: string) => void;
   restaurantSetupReady: boolean;
   reservationDate: string;
   setReservationDate: (date: string) => void;
   specialRequests: string;
   setSpecialRequests: (text: string) => void;
   preset: BusinessPresetId;
-  confirmation: { startsAt: Date; endsAt: Date; status: string; partySize: number } | null;
+  confirmation: { startsAt: Date; endsAt: Date; status: string; partySize: number; serviceName: string; professionalName: string } | null;
   onBookAnother: () => void;
 }) {
   const reducedMotion = useReducedMotion();
@@ -560,6 +581,7 @@ function BookingPanel({
             })}
           </p>
           {preset === "RESTAURANT" ? <p className="mt-3 rounded-xl border p-4 text-sm font-semibold">{confirmation.partySize} guest{confirmation.partySize === 1 ? "" : "s"} · Status: {confirmation.status}</p> : null}
+          {preset === "CLINIC" || preset === "SALON" ? <div className="mt-3 rounded-xl border p-4 text-sm"><p className="font-bold">{confirmation.serviceName || "Appointment"}</p><p className="mt-1 text-muted-foreground">{confirmation.professionalName ? `Professional: ${confirmation.professionalName}` : "Professional assignment confirmed"} · Status: {confirmation.status}</p></div> : null}
           <div className="mt-5 grid gap-2">
             <Button asChild>
               <Link href="/my-bookings">View my bookings</Link>
@@ -585,6 +607,7 @@ function BookingPanel({
         </div>
       </div>
       {preset === "RESTAURANT" ? <div className="mt-5 grid gap-3 sm:grid-cols-3"><label className="grid gap-2 text-sm font-semibold">Reservation date<Input type="date" min={new Date().toISOString().slice(0, 10)} max={new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10)} value={reservationDate} onChange={event => { setReservationDate(event.target.value); setSelectedSlot(null); }} /></label><label className="grid gap-2 text-sm font-semibold">Guests<Input aria-label="Number of guests" type="number" min="1" max="100" value={partySize} onChange={event => { setPartySize(Math.max(1, Math.min(100, Number(event.target.value) || 1))); setSelectedSlot(null); }} /></label><label className="grid gap-2 text-sm font-semibold">Dining area (optional)<select className="field-polish min-h-10 border px-3" value={diningSection} onChange={event => { setDiningSection(event.target.value); setSelectedSlot(null); }}><option value="">Any area</option>{restaurantSections.map(section => <option key={section} value={section}>{section}</option>)}</select></label></div> : null}
+      {preset === "CLINIC" || preset === "SALON" ? <div className="mt-5 grid gap-3 sm:grid-cols-2"><label className="grid gap-2 text-sm font-semibold">Appointment date<Input type="date" min={new Date().toISOString().slice(0, 10)} max={new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10)} value={reservationDate} onChange={event => { setReservationDate(event.target.value); setSelectedSlot(null); }} /></label><label className="grid gap-2 text-sm font-semibold">Professional<select className="field-polish min-h-10 border px-3" value={selectedProfessionalId} onChange={event => { setSelectedProfessionalId(event.target.value); setSelectedSlot(null); }}><option value="">Any available professional</option>{professionals.map(person => <option key={person.id} value={person.id}>{person.name} · {person.specialty}</option>)}</select></label></div> : null}
       <div className="mt-5 grid grid-cols-3 gap-1 text-[10px] font-extrabold uppercase tracking-[.12em] text-muted-foreground">
         <span className="rounded-lg bg-secondary px-2 py-2 text-primary">
           01 Time
@@ -619,6 +642,10 @@ function BookingPanel({
           </div>
         ) : preset === "RESTAURANT" && !restaurantSetupReady ? (
           <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">This restaurant is still setting up reservations. Please check back after it publishes its services, tables, and opening hours.</div>
+        ) : (preset === "CLINIC" || preset === "SALON") && !restaurantSetupReady ? (
+          <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">This clinic or salon is still configuring services, professionals, and opening hours. No appointment times can be booked yet.</div>
+        ) : (preset === "CLINIC" || preset === "SALON") && !serviceId ? (
+          <div className="empty-illustration rounded-xl border border-dashed bg-secondary/30 p-5 text-sm leading-6 text-muted-foreground">Choose a service above to see available professionals and times.</div>
         ) : displayedSlots.length ? (
           displayedSlots.slice(0, 8).map(({ slot, resource, service }) => (
             <button
@@ -628,7 +655,7 @@ function BookingPanel({
               onClick={() =>
                 setSelectedSlot({
                   id: slot.id,
-                  resourceId: preset === "RESTAURANT" ? undefined : slot.resourceId,
+                  resourceId: preset === "RESTAURANT" || (preset === "SALON" && !selectedProfessionalId) ? undefined : slot.resourceId,
                   serviceId: slot.serviceId,
                   startsAt: slot.startsAt,
                   endsAt: slot.endsAt,
@@ -644,7 +671,7 @@ function BookingPanel({
                   })}
                 </span>
                 <span className="text-xs font-semibold text-muted-foreground">
-                  {preset === "RESTAURANT" ? "Reservation available" : resource.name}
+                  {preset === "RESTAURANT" ? "Reservation available" : preset === "CLINIC" ? `${resource.name}${resource.specialty ? ` · ${resource.specialty}` : ""}` : resource.name}
                   {service ? ` · ${service.name}` : ""}
                 </span>
               </span>
@@ -656,6 +683,7 @@ function BookingPanel({
           </div>
         )}
       </div>
+      {(preset === "CLINIC" || preset === "SALON") && selectedSlot ? <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm"><p className="font-bold">Review your appointment</p><p className="mt-2">{selectedSlot.resourceId ? professionals.find(person => person.id === selectedSlot.resourceId)?.name || "Selected professional" : "Any available professional"} · {displayedSlots.find(row => row.slot.id === selectedSlot.id)?.service?.name || (preset === "SALON" ? "Salon service" : "Appointment service")}</p><p className="mt-1 text-muted-foreground">{new Date(selectedSlot.startsAt).toLocaleString([], { dateStyle: "full", timeStyle: "short" })}</p><p className="mt-2 text-xs text-muted-foreground">Booked for {customerIdentity}. The business will receive your account contact details.</p></div> : null}
       {selectedSlot ? (
         <Button
           className="mt-5 w-full"

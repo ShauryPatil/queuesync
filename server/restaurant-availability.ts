@@ -52,3 +52,33 @@ export function isSlotWithinRestaurantHours(
     return start.minute >= opens && endIsWithinWindow;
   });
 }
+
+/** Shared schedule-window validation for clinic professionals and rooms. */
+export const isSlotWithinResourceHours = isSlotWithinRestaurantHours;
+
+/** Clinic appointments must fit both clinic opening hours and the provider/room shift. */
+export function isSlotWithinClinicHours(
+  schedules: ScheduleWindow[],
+  resourceId: string,
+  startsAt: Date,
+  endsAt: Date,
+  timeZone: string,
+) {
+  const businessWindows = schedules.filter(schedule => !schedule.resourceId);
+  const resourceWindows = schedules.filter(schedule => schedule.resourceId === resourceId);
+  const within = (windows: ScheduleWindow[]) => isSlotWithinResourceHours(windows, resourceId, startsAt, endsAt, timeZone);
+  if (!businessWindows.length || !within(businessWindows)) return false;
+  return !resourceWindows.length || within(resourceWindows);
+}
+
+/** Salon appointments require both business opening hours and a staff-specific shift. */
+export function isSlotWithinSalonHours(
+  schedules: ScheduleWindow[],
+  resourceId: string,
+  startsAt: Date,
+  endsAt: Date,
+  timeZone: string,
+) {
+  const staffWindows = schedules.filter(schedule => schedule.resourceId === resourceId);
+  return staffWindows.length > 0 && isSlotWithinClinicHours(schedules, resourceId, startsAt, endsAt, timeZone);
+}

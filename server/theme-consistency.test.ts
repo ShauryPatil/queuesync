@@ -15,6 +15,8 @@ describe("QueueSync theme consistency", () => {
     expect(styles).toContain(".customer-layout:not(.customer-layout-landing) .section-kicker");
     expect(styles).toContain(".dark .home-redesign .journey-node");
     expect(styles).toContain(".customer-layout-landing > .site-nav { color: var(--foreground); color-scheme: inherit;");
+    expect(styles).toContain(".customer-layout-landing .site-nav { z-index: 80;");
+    expect(styles).toContain(".theme-picker-menu { z-index: 1000 !important;");
     expect(styles).toContain("--qs-gradient");
   });
 

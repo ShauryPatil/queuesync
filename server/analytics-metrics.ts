@@ -7,3 +7,10 @@ export function calculateResourceUtilization(totalDurationMinutes: number, resou
 export function roundedMetric(value: number | string | null | undefined) {
   return value === null || value === undefined ? null : Math.round(Number(value));
 }
+
+export function analyticsRangeIssue(from: Date, to: Date, maxDays = 366) {
+  const rangeMs = to.getTime() - from.getTime();
+  if (!Number.isFinite(rangeMs) || rangeMs <= 0) return "Choose an end date after the start date.";
+  if (rangeMs > maxDays * 24 * 60 * 60 * 1000) return `Analytics date ranges cannot exceed ${maxDays} days.`;
+  return undefined;
+}

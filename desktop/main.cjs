@@ -3,14 +3,18 @@ const fs = require("node:fs");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { validateRuntimeConfig } = require("./runtime-config.cjs");
+const { cacheSnapshotMatchesAccount } = require("./cache-policy.cjs");
+const { createNotificationDeduper } = require("./notification-dedup.cjs");
 
 const developmentUrl = process.env.QUEUESYNC_WEB_URL || "http://localhost:3000/merchant";
 const rendererPort = 41739;
 const offlineCacheName = "merchant-cache.bin";
 const settingsName = "desktop-settings.bin";
 const maxCacheBytes = 8 * 1024 * 1024;
-const seenNotifications = new Set();
+const offlinePageUrl = pathToFileURL(path.join(__dirname, "offline.html")).href;
+const notificationDeduper = createNotificationDeduper(256);
 let desktopNotificationsEnabled = true;
 let cacheAccountId = null;
 let merchantUrl = developmentUrl;
@@ -35,7 +39,7 @@ function isTrustedSender(event) {
     const senderUrl = new URL(event.senderFrame.url);
     if (localRendererUrl && senderUrl.origin === new URL(localRendererUrl).origin) return true;
     if (!app.isPackaged && senderUrl.origin === new URL(developmentUrl).origin) return true;
-    return senderUrl.protocol === "file:" && senderUrl.pathname.endsWith("/desktop/offline.html");
+    return senderUrl.href === offlinePageUrl;
   } catch {
     return false;
   }
@@ -220,6 +224,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 680,
     backgroundColor: "#171029",
+    icon: path.join(__dirname, "assets", "queuesync.png"),
     title: "QueueSync — Merchant Operations",
     autoHideMenuBar: true,
     show: false,
@@ -289,12 +294,10 @@ function registerIpcHandlers() {
   ipcMain.handle("queuesync:notify", (event, payload) => {
     if (!isTrustedSender(event) || !desktopNotificationsEnabled || !Notification.isSupported() || !payload || typeof payload !== "object") return false;
     const eventId = typeof payload.eventId === "string" ? payload.eventId.trim().slice(0, 36) : "";
-    if (!/^[A-Za-z0-9_-]{1,36}$/.test(eventId) || seenNotifications.has(eventId)) return false;
+    if (!cacheAccountId || !/^[A-Za-z0-9_-]{1,36}$/.test(eventId) || !notificationDeduper.markSeen(cacheAccountId, eventId)) return false;
     const title = typeof payload.title === "string" ? payload.title.trim().slice(0, 120) : "";
     const body = typeof payload.body === "string" ? payload.body.trim().slice(0, 500) : "";
     if (!title || !body) return false;
-    seenNotifications.add(eventId);
-    if (seenNotifications.size > 256) seenNotifications.delete(seenNotifications.values().next().value);
     new Notification({ title, body, silent: false }).show();
     return true;
   });
@@ -311,13 +314,13 @@ function registerIpcHandlers() {
     if (!isTrustedSender(event) || (userId !== null && (typeof userId !== "string" || !/^supabase:[0-9a-f-]{36}$/i.test(userId)))) return false;
     try {
       const cachePath = path.join(app.getPath("userData"), offlineCacheName);
+      notificationDeduper.setAccount(userId);
       if (userId === null || (cacheAccountId !== null && cacheAccountId !== userId)) fs.rmSync(cachePath, { force: true });
       else if (userId !== null && cacheAccountId === null && fs.existsSync(cachePath)) {
         const cached = JSON.parse(safeStorage.decryptString(fs.readFileSync(cachePath)));
         if (cached?.userId !== userId) fs.rmSync(cachePath, { force: true });
       }
       cacheAccountId = userId;
-      if (userId === null) seenNotifications.clear();
       return true;
     } catch { cacheAccountId = userId; return false; }
   });
@@ -327,7 +330,9 @@ function registerIpcHandlers() {
     return { desktopNotifications: desktopNotificationsEnabled };
   });
   ipcMain.handle("queuesync:settings-write", (event, settings) => {
-    if (!isTrustedSender(event) || !safeStorage.isEncryptionAvailable() || !settings || typeof settings !== "object" || typeof settings.desktopNotifications !== "boolean") return false;
+    if (!isTrustedSender(event) || !settings || typeof settings !== "object" || typeof settings.desktopNotifications !== "boolean") return false;
+    desktopNotificationsEnabled = settings.desktopNotifications;
+    if (!safeStorage.isEncryptionAvailable()) return false;
     try { fs.writeFileSync(path.join(app.getPath("userData"), settingsName), safeStorage.encryptString(JSON.stringify({ desktopNotifications: settings.desktopNotifications })), { mode: 0o600 }); desktopNotificationsEnabled = settings.desktopNotifications; return true; }
     catch { return false; }
   });
@@ -340,12 +345,12 @@ function registerIpcHandlers() {
     return true;
   });
   ipcMain.handle("queuesync:cache-read", event => {
-    if (!isTrustedSender(event) || !safeStorage.isEncryptionAvailable()) return null;
+    if (!isTrustedSender(event) || !cacheAccountId || !safeStorage.isEncryptionAvailable()) return null;
     try {
       const cachePath = path.join(app.getPath("userData"), offlineCacheName);
       const encrypted = fs.readFileSync(cachePath);
       const decrypted = safeStorage.decryptString(encrypted);
-      return Buffer.byteLength(decrypted, "utf8") <= maxCacheBytes ? decrypted : null;
+      return cacheSnapshotMatchesAccount(decrypted, cacheAccountId, maxCacheBytes) ? decrypted : null;
     } catch {
       return null;
     }
@@ -354,8 +359,7 @@ function registerIpcHandlers() {
     if (!isTrustedSender(event) || !safeStorage.isEncryptionAvailable() || typeof snapshot !== "string") return false;
     if (Buffer.byteLength(snapshot, "utf8") > maxCacheBytes) return false;
     try {
-      const parsed = JSON.parse(snapshot);
-      if (parsed?.version !== 1 || typeof parsed.userId !== "string" || !parsed.userId.startsWith("supabase:") || parsed.userId !== cacheAccountId) return false;
+      if (!cacheAccountId || !cacheSnapshotMatchesAccount(snapshot, cacheAccountId, maxCacheBytes)) return false;
       const cachePath = path.join(app.getPath("userData"), offlineCacheName);
       fs.writeFileSync(cachePath, safeStorage.encryptString(snapshot), { mode: 0o600 });
       return true;
@@ -376,6 +380,7 @@ if (!hasSingleInstance) {
 } else {
   app.on("second-instance", () => BrowserWindow.getAllWindows()[0]?.focus());
   app.whenReady().then(async () => {
+    if (process.platform === "win32") app.setAppUserModelId("com.queuesync.merchant");
     installApplicationMenu();
     registerIpcHandlers();
     loadDesktopSettings();

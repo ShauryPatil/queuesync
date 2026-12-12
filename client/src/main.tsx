@@ -22,6 +22,8 @@ const queryClient = new QueryClient({
   },
 });
 
+let handleDesktopSessionExpiration: (() => void) | null = null;
+
 const redirectToLoginIfUnauthorized = (error: unknown) => {
   if (!(error instanceof TRPCClientError)) return;
   if (typeof window === "undefined") return;
@@ -29,6 +31,8 @@ const redirectToLoginIfUnauthorized = (error: unknown) => {
   const isUnauthorized = error.message === UNAUTHED_ERR_MSG;
 
   if (!isUnauthorized) return;
+
+  handleDesktopSessionExpiration?.();
 
   startLogin();
 };
@@ -109,6 +113,12 @@ async function bootstrap() {
         console.error("[Auth] Could not complete account transition", error instanceof Error ? error.message : "unknown error");
       });
     };
+    if (desktop?.isDesktop) {
+      handleDesktopSessionExpiration = () => {
+        changeIdentity(null);
+        void supabase!.auth.signOut().catch(() => undefined);
+      };
+    }
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "INITIAL_SESSION") return;
       const nextUserId = session?.user.id ? `supabase:${session.user.id}` : null;
@@ -159,7 +169,10 @@ async function bootstrap() {
         console.error("[Auth] Could not establish QueueSync session", syncError instanceof Error ? syncError.message : "unknown error");
       }
     }
-    window.addEventListener("beforeunload", () => authListener.subscription.unsubscribe(), { once: true });
+    window.addEventListener("beforeunload", () => {
+      authListener.subscription.unsubscribe();
+      handleDesktopSessionExpiration = null;
+    }, { once: true });
   }
 
   createRoot(document.getElementById("root")!).render(

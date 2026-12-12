@@ -8,6 +8,7 @@ vi.mock("./db", () => ({
   listBusinessServices: vi.fn(),
   listPublicResourceServiceLinks: vi.fn(),
   listCustomerQueueHistory: vi.fn(),
+  listNotifications: vi.fn(),
 }));
 
 import * as db from "./db";
@@ -43,6 +44,18 @@ describe("QueueSync tenant isolation", () => {
     const caller = appRouter.createCaller(context(7, "customer"));
     await expect(caller.queue.historyMine()).resolves.toEqual([]);
     expect(db.listCustomerQueueHistory).toHaveBeenCalledWith(7);
+  });
+
+  it("filters merchant notification history only after business membership is verified", async () => {
+    vi.mocked(db.getMember).mockResolvedValue(undefined);
+    const caller = appRouter.createCaller(context(7));
+    await expect(caller.notifications.list({ businessId: "business-not-owned" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(db.listNotifications).not.toHaveBeenCalled();
+
+    vi.mocked(db.getMember).mockResolvedValue({ id: 1, businessId: "owned-business", userId: 7, role: "owner", createdAt: new Date(), updatedAt: new Date() });
+    vi.mocked(db.listNotifications).mockResolvedValue([]);
+    await expect(caller.notifications.list({ businessId: "owned-business" })).resolves.toEqual([]);
+    expect(db.listNotifications).toHaveBeenCalledWith(7, "owned-business");
   });
 
   it("loads customer-facing business assignments through the public-only catalog query", async () => {

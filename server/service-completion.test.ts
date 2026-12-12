@@ -44,7 +44,7 @@ describe("QueueSync service-backed completion", () => {
     vi.mocked(db.getHistoricalAverageDuration).mockResolvedValue({ averageMinutes: 30, samples: 1 });
     vi.mocked(db.listAvailableResources).mockResolvedValue([{ ...resource, status: "available" }]);
     vi.mocked(db.updateQueueEntry).mockResolvedValue(completed);
-    vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-1", userId: 11, businessId: "business-1", type: "queue_completed", title: "completed", message: "Your service is complete. Thank you for visiting.", metadata: null, readAt: null, createdAt: now });
+    vi.mocked(db.createNotification).mockResolvedValue({ notification: { id: "notice-1", userId: 11, businessId: "business-1", type: "queue_completed", title: "completed", message: "Your service is complete. Thank you for visiting.", metadata: null, eventKey: null, readAt: null, createdAt: now }, inserted: true });
     vi.mocked(db.getBusinessMemberUserIds).mockResolvedValue([]);
     vi.mocked(db.listLiveQueue).mockResolvedValue([]);
     const caller = appRouter.createCaller(merchantContext);

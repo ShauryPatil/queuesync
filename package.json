@@ -38,7 +38,14 @@
       "target": [
         "nsis"
       ],
-      "signAndEditExecutable": false
+      "icon": "desktop/assets/queuesync.ico",
+      "signAndEditExecutable": true,
+      "signExecutable": false
+    },
+    "nsis": {
+      "installerIcon": "desktop/assets/queuesync.ico",
+      "uninstallerIcon": "desktop/assets/queuesync.ico",
+      "installerHeaderIcon": "desktop/assets/queuesync.ico"
     }
   },
   "dependencies": {

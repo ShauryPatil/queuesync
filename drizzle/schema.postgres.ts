@@ -80,6 +80,7 @@ export const resources = runtime.table("resources", {
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
   name: varchar("name", { length: 160 }).notNull(),
   resourceType: varchar("resourceType", { length: 100 }).notNull(),
+  specialty: varchar("specialty", { length: 120 }),
   diningSection: varchar("diningSection", { length: 120 }),
   description: varchar("description", { length: 600 }),
   capacity: integer("capacity").default(1).notNull(),
@@ -111,6 +112,19 @@ export const resourceSchedules = runtime.table("resourceSchedules", {
   updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
 }, table => [index("schedule_business_idx").on(table.businessId), index("schedule_resource_idx").on(table.resourceId)]);
 
+export const businessScheduleExceptions = runtime.table("businessScheduleExceptions", {
+  id: varchar("id", { length: 36 }).primaryKey(),
+  businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
+  kind: varchar("kind", { length: 24 }).$type<"closed" | "special_hours">().notNull(),
+  startsAt: timestamp("startsAt", { withTimezone: true }).notNull(),
+  endsAt: timestamp("endsAt", { withTimezone: true }).notNull(),
+  reason: varchar("reason", { length: 240 }),
+  isActive: yesNo("isActive").default("yes").notNull(),
+  createdBy: integer("createdBy").references(() => users.id),
+  createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
+}, table => [index("schedule_exception_business_time_idx").on(table.businessId, table.startsAt, table.endsAt)]);
+
 export const slots = runtime.table("slots", {
   id: varchar("id", { length: 36 }).primaryKey(),
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
@@ -129,6 +143,7 @@ export const bookings = runtime.table("bookings", {
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
   customerId: integer("customerId").notNull().references(() => users.id),
   resourceId: varchar("resourceId", { length: 36 }).notNull().references(() => resources.id),
+  roomResourceId: varchar("roomResourceId", { length: 36 }).references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
   slotId: varchar("slotId", { length: 36 }).references(() => slots.id),
   status: bookingStatus("status").default("confirmed").notNull(),
@@ -144,18 +159,20 @@ export const bookings = runtime.table("bookings", {
   notes: varchar("notes", { length: 800 }),
   createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updatedAt", { withTimezone: true }).defaultNow().notNull(),
-}, table => [index("booking_business_time_idx").on(table.businessId, table.startsAt), index("booking_customer_idx").on(table.customerId, table.startsAt), index("booking_resource_time_idx").on(table.resourceId, table.startsAt), index("booking_service_idx").on(table.serviceId)]);
+}, table => [index("booking_business_time_idx").on(table.businessId, table.startsAt), index("booking_customer_idx").on(table.customerId, table.startsAt), index("booking_resource_time_idx").on(table.resourceId, table.startsAt), index("booking_room_time_idx").on(table.roomResourceId, table.startsAt), index("booking_service_idx").on(table.serviceId)]);
 
 export const queueEntries = runtime.table("queueEntries", {
   id: varchar("id", { length: 36 }).primaryKey(),
   businessId: varchar("businessId", { length: 36 }).notNull().references(() => businesses.id),
-  customerId: integer("customerId").notNull().references(() => users.id),
+  customerId: integer("customerId").references(() => users.id),
   resourceId: varchar("resourceId", { length: 36 }).references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
   bookingId: varchar("bookingId", { length: 36 }).references(() => bookings.id),
   activeKey: varchar("activeKey", { length: 80 }),
   status: queueStatus("status").default("waiting").notNull(),
   partySize: integer("partySize").default(1).notNull(),
+  walkInName: varchar("walkInName", { length: 160 }),
+  walkInContact: varchar("walkInContact", { length: 100 }),
   intakeResponses: jsonb("intakeResponses").$type<Record<string, string | boolean>>().default({}).notNull(),
   priorityLabel: varchar("priorityLabel", { length: 80 }).default("Normal").notNull(),
   priorityWeight: integer("priorityWeight").default(0).notNull(),
@@ -181,7 +198,7 @@ export const serviceSessions = runtime.table("serviceSessions", {
   queueEntryId: varchar("queueEntryId", { length: 36 }).notNull().unique().references(() => queueEntries.id),
   resourceId: varchar("resourceId", { length: 36 }).notNull().references(() => resources.id),
   serviceId: varchar("serviceId", { length: 36 }).references(() => services.id),
-  customerId: integer("customerId").notNull().references(() => users.id),
+  customerId: integer("customerId").references(() => users.id),
   startedAt: timestamp("startedAt", { withTimezone: true }).notNull(),
   completedAt: timestamp("completedAt", { withTimezone: true }),
   durationMinutes: integer("durationMinutes"),
@@ -209,9 +226,10 @@ export const notifications = runtime.table("notifications", {
   title: varchar("title", { length: 160 }).notNull(),
   message: varchar("message", { length: 800 }).notNull(),
   metadata: jsonb("metadata").$type<Record<string, unknown> | null>(),
+  eventKey: varchar("eventKey", { length: 64 }),
   readAt: timestamp("readAt", { withTimezone: true }),
   createdAt: timestamp("createdAt", { withTimezone: true }).defaultNow().notNull(),
-}, table => [index("notification_user_read_idx").on(table.userId, table.readAt, table.createdAt), index("notification_business_idx").on(table.businessId, table.createdAt)]);
+}, table => [index("notification_user_read_idx").on(table.userId, table.readAt, table.createdAt), index("notification_business_idx").on(table.businessId, table.createdAt), uniqueIndex("notification_event_key_uidx").on(table.eventKey)]);
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
@@ -222,6 +240,7 @@ export type Service = typeof services.$inferSelect;
 export type Resource = typeof resources.$inferSelect;
 export type ResourceService = typeof resourceServices.$inferSelect;
 export type ResourceSchedule = typeof resourceSchedules.$inferSelect;
+export type BusinessScheduleException = typeof businessScheduleExceptions.$inferSelect;
 export type Slot = typeof slots.$inferSelect;
 export type Booking = typeof bookings.$inferSelect;
 export type QueueEntry = typeof queueEntries.$inferSelect;

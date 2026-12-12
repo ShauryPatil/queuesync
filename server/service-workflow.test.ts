@@ -106,7 +106,7 @@ describe("QueueSync durable service and queue safety workflow", () => {
     vi.mocked(db.listAvailableResources).mockResolvedValue([resource]);
     vi.mocked(db.updateQueueEntry).mockResolvedValue(entry);
     vi.mocked(db.listLiveQueue).mockResolvedValue([{ entry, customer: customerContext.user, resource }]);
-    vi.mocked(db.createNotification).mockResolvedValue({ id: "notice-1", userId: 11, businessId: "business-1", type: "queue_joined", title: "You joined the queue", message: "Your live queue position is now available.", metadata: null, readAt: null, createdAt: now });
+    vi.mocked(db.createNotification).mockResolvedValue({ notification: { id: "notice-1", userId: 11, businessId: "business-1", type: "queue_joined", title: "You joined the queue", message: "Your live queue position is now available.", metadata: null, eventKey: null, readAt: null, createdAt: now }, inserted: true });
     vi.mocked(db.getBusinessMemberUserIds).mockResolvedValue([]);
     const caller = appRouter.createCaller(customerContext);
     await expect(caller.queue.join({ businessId: "business-1", serviceId: "service-1", resourceId: "resource-1" })).resolves.toMatchObject({ queueEntry: { serviceId: "service-1" }, snapshot: { service: { id: "service-1", name: "Gaming session" } } });

@@ -370,7 +370,8 @@ html[data-queuesync-desktop="merchant-operations"] .mesh-bg { background-image: 
 .home-redesign { background: var(--background); color: var(--foreground); }
 .home-redesign.brand-canvas { background: radial-gradient(ellipse at 88% 7%, rgba(177,110,255,.14), transparent 29rem),linear-gradient(180deg,#fbfaff 0%,#fff 42%,#faf9ff 100%); }
 .home-redesign.brand-canvas::before { opacity: .24; background-image: linear-gradient(90deg,rgba(104,66,232,.07) 1px,transparent 1px),linear-gradient(rgba(104,66,232,.06) 1px,transparent 1px); }
-.home-redesign .site-nav { background: rgba(250,249,255,.84); border-color: rgba(104,66,232,.12); box-shadow: 0 8px 28px rgba(41,24,88,.045); }
+.customer-layout-landing .site-nav { z-index: 80; background: rgba(250,249,255,.84); border-color: rgba(104,66,232,.12); box-shadow: 0 8px 28px rgba(41,24,88,.045); }
+.theme-picker-menu { z-index: 1000 !important; }
 .home-redesign .brand-mark { background: linear-gradient(135deg,#8b43df,#5545e8 58%,#3475e7); box-shadow: 0 8px 20px rgba(104,66,232,.24); }
 .home-redesign .brand-wordmark { color: #6540dd; }
 .home-redesign .hero-stage { min-height: min(48rem,calc(100svh - 4rem)); color: #fff; background: radial-gradient(ellipse at 85% 21%,rgba(49,119,255,.52),transparent 22rem),radial-gradient(ellipse at 33% 100%,rgba(230,58,196,.5),transparent 25rem),radial-gradient(ellipse at 8% 8%,rgba(132,73,239,.65),transparent 24rem),linear-gradient(124deg,#24114d 0%,#4c217e 43%,#243d9a 100%); }

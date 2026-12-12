@@ -45,7 +45,7 @@ export const BUSINESS_PRESETS: Record<BusinessPresetId, BusinessPresetDefinition
     serviceLabel: "Salon services",
     resourceLabel: "Staff and treatment spaces",
     customerLabel: "appointment",
-    suggestedServices: ["Haircut", "Hair styling", "Hair colouring", "Facial", "Manicure", "Pedicure"],
+    suggestedServices: ["Haircut", "Hair styling", "Hair colouring", "Facial", "Manicure", "Pedicure", "Beard grooming"],
     suggestedResourceTypes: ["Stylist", "Styling chair", "Beauty room", "Equipment"],
   },
   CUSTOM: {
